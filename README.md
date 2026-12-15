@@ -45,23 +45,23 @@ Le **contrat OpenAPI** de ce service sera publié dans [`bsf-contracts`](https:/
 
 ## Lancer le prototype
 
-Prérequis : JDK 17 ou plus, Maven.
+Prérequis : JDK 17 ou plus. Maven n'a pas à être installé : le **Maven Wrapper** (`mvnw`, `mvnw.cmd`) télécharge Maven 3.9.11 au premier lancement.
 
 ```bash
 cd backend
-mvn clean test                                  # 8 tests attendus, 0 échec
+./mvnw clean test                               # 8 tests attendus, 0 échec (Windows : mvnw.cmd)
 ```
 
 Pour le démarrer et voir la page de connexion dans un navigateur :
 
 ```bash
 export BSF_SPIKE_USER_PASSWORD="<au choix>"     # bash/zsh
-mvn spring-boot:run                             # http://127.0.0.1:9000
+./mvnw spring-boot:run                          # http://127.0.0.1:9000
 ```
 
 ```powershell
 $env:BSF_SPIKE_USER_PASSWORD="<au choix>"       # PowerShell
-mvn spring-boot:run
+mvnw.cmd spring-boot:run
 ```
 
 L'application **refuse de démarrer sans ce mot de passe** : il n'y en a aucun dans le dépôt. Utilisateur fictif `alice.test`, rôle `PORTEUR`. Clients déclarés : `portail-spike` (retour `http://127.0.0.1:4200/callback`) et `referentiel-spike` (retour `http://127.0.0.1:4300/callback`). Après connexion directe, `/` répond 404 — normal, il n'y a pas de page d'accueil.
