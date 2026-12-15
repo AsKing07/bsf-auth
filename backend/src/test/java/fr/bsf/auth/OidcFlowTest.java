@@ -189,13 +189,96 @@ class OidcFlowTest {
     }
 
     @Test
-    void unCompteDesactiveNeRecoitAucunJeton() throws Exception {
+    void unCompteDesactiveAvecLeBonMotDePasseVoitAccesImpossibleSansJeton() throws Exception {
         HttpClient browser = newBrowser();
         String afterLogin = submitLogin(browser,
             authorizeUrl(PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI, Pkce.generate().challenge(), "s"),
             BRUNO_EMAIL_DESACTIVE);
-        assertThat(resolve(afterLogin).getPath()).isEqualTo("/login");
-        assertThat(afterLogin).contains("error").doesNotContain("code=");
+        assertThat(afterLogin).endsWith("/login?desactive").doesNotContain("code=");
+        String page = get(browser, resolve(afterLogin).toString()).body();
+        assertThat(page).contains("<h1>Accès impossible</h1>", "contactez un administrateur", "Retour à la connexion");
+    }
+
+    @Test
+    void unCompteDesactiveAvecUnMauvaisMotDePasseNeSeDistinguePasDUnCompteInconnu() throws Exception {
+        // Le mot de passe est vérifié avant l'état du compte : sans lui, rien ne révèle qu'un compte existe.
+        String authorize = authorizeUrl(PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI, Pkce.generate().challenge(), "s");
+        String disabledWrongPassword = submitLogin(newBrowser(), authorize, BRUNO_EMAIL_DESACTIVE, "pas-le-bon-mot-de-passe");
+        String unknown = submitLogin(newBrowser(), authorize, "personne@exemple.test", "pas-le-bon-mot-de-passe");
+        String knownWrongPassword = submitLogin(newBrowser(), authorize, ALICE_EMAIL, "pas-le-bon-mot-de-passe");
+        assertThat(disabledWrongPassword).endsWith("/login?error");
+        assertThat(unknown).isEqualTo(disabledWrongPassword);
+        assertThat(knownWrongPassword).isEqualTo(disabledWrongPassword);
+    }
+
+    // ------------------------------------------------------------------ la page de connexion (BSF-30)
+
+    @Test
+    void laPageDeConnexionSuitLaMaquette() throws Exception {
+        HttpResponse<String> response = get(newBrowser(), base + "/login");
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.body()).contains("<html lang=\"fr\"", "<h1>Connexion</h1>", "B-School Factory",
+            "<label for=\"username\">Adresse e-mail</label>", "<label for=\"password\">Mot de passe</label>",
+            "autocomplete=\"current-password\"", "Se connecter", "/css/bsf-auth.css")
+            .doesNotContain("Please sign in", "role=\"alert\"");
+    }
+
+    @Test
+    void lesRessourcesDeLaPageSontPubliques() throws Exception {
+        for (String path : new String[] {"/css/bsf-auth.css", "/img/logo-symbole.svg", "/js/connexion.js",
+                "/fonts/noto-sans-latin-400-normal.woff2", "/fonts/barlow-latin-600-normal.woff2"}) {
+            assertThat(get(newBrowser(), base + path).statusCode()).as(path).isEqualTo(200);
+        }
+    }
+
+    @Test
+    void apresUnEchecLeMessageEstNeutreEtLAdresseResteSaisie() throws Exception {
+        HttpClient browser = newBrowser();
+        String authorize = authorizeUrl(PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI, Pkce.generate().challenge(), "s");
+        String afterLogin = submitLogin(browser, authorize, ALICE_EMAIL, "pas-le-bon-mot-de-passe");
+        String page = get(browser, resolve(afterLogin).toString()).body();
+        assertThat(page).contains("role=\"alert\"",
+            "Adresse e-mail ou mot de passe incorrect. Vérifiez votre saisie et réessayez.",
+            "value=\"" + ALICE_EMAIL + "\"", "aria-describedby=\"erreur-connexion\"");
+    }
+
+    @Test
+    void lAdresseReafficheeEstEchappee() throws Exception {
+        HttpClient browser = newBrowser();
+        String authorize = authorizeUrl(PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI, Pkce.generate().challenge(), "s");
+        String afterLogin = submitLogin(browser, authorize, "\"><script>alert(1)</script>", "x");
+        String page = get(browser, resolve(afterLogin).toString()).body();
+        assertThat(page).doesNotContain("<script>alert(1)</script>").contains("&lt;script&gt;");
+    }
+
+    @Test
+    void apresUnEchecPuisUneReussiteLUtilisateurRevientBienAuProduit() throws Exception {
+        HttpClient browser = newBrowser();
+        Pkce pkce = Pkce.generate();
+        String authorize = authorizeUrl(PASSEPORT_CLIENT_ID, PASSEPORT_REDIRECT_URI, pkce.challenge(), "reprise");
+        String failed = submitLogin(browser, authorize, ALICE_EMAIL, "pas-le-bon-mot-de-passe");
+        get(browser, resolve(failed).toString()); // l'utilisateur voit la page d'erreur
+
+        // Second essai, depuis le formulaire de la page d'erreur : le flux OIDC reprend.
+        String page = get(browser, base + "/login").body();
+        Matcher csrf = CSRF.matcher(page);
+        assertThat(csrf.find()).isTrue();
+        String afterLogin = location(post(browser, base + "/login",
+            "username=" + enc(ALICE_EMAIL) + "&password=" + enc(PASSWORD) + "&_csrf=" + enc(csrf.group(1))));
+        String redirect = location(get(browser, resolve(afterLogin).toString()));
+        assertThat(redirect).startsWith(PASSEPORT_REDIRECT_URI).contains("code=");
+        assertThat(queryParam(redirect, "state")).isEqualTo("reprise");
+    }
+
+    @Test
+    void enArrivantDuPasseportLaPageDitDOuVientLUtilisateur() throws Exception {
+        HttpClient browser = newBrowser();
+        String loginPage = location(get(browser,
+            authorizeUrl(PASSEPORT_CLIENT_ID, PASSEPORT_REDIRECT_URI, Pkce.generate().challenge(), "s")));
+        String page = get(browser, resolve(loginPage).toString()).body();
+        assertThat(page).contains("Vous avez été redirigé depuis le Passeport digital.");
+        // Sans flux OIDC en cours, pas d'encadré.
+        assertThat(get(newBrowser(), base + "/login").body()).doesNotContain("Vous avez été redirigé");
     }
 
     // ------------------------------------------------------------------ changer son mot de passe (BSF-10)

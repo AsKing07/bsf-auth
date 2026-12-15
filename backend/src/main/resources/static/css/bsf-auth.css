@@ -1,0 +1,276 @@
+/*
+ * Pages servies par bsf-auth (connexion…) — maquette BSF-30, fichier Figma
+ * « Portail B-School Factory — Maquettes ». Les variables reprennent les noms et les valeurs du
+ * design system Figma (page « 00 — Design System ») : couleurs D-032, focus D-056.
+ * Polices hébergées ici (licence OFL, voir fonts/) : aucun appel à un service tiers.
+ */
+
+@font-face {
+  font-family: "Barlow";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("../fonts/barlow-latin-600-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Noto Sans";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../fonts/noto-sans-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Noto Sans";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("../fonts/noto-sans-latin-500-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Noto Sans";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("../fonts/noto-sans-latin-600-normal.woff2") format("woff2");
+}
+
+:root {
+  --couleur-fond-page: #f6f8f7;
+  --couleur-fond-surface: #ffffff;
+  --couleur-fond-accent: #008755;
+  --couleur-fond-accent-survol: #007348;
+  --couleur-fond-entete-tableau: #ecf0ee;
+  --couleur-fond-desactive: #dde4e1;
+  --couleur-texte-principal: #161d1a;
+  --couleur-texte-secondaire: #55645e;
+  --couleur-texte-accent: #007348;
+  --couleur-texte-inverse: #ffffff;
+  --couleur-texte-desactive: #71817a;
+  --couleur-bordure-champ: #71817a;
+  --couleur-bordure-forte: #71817a;
+  --couleur-bordure-defaut: #c4cec9;
+  --couleur-bordure-focus: #008755;
+  --couleur-erreur-fond: #fcebea;
+  --couleur-erreur-bordure: #e07a73;
+  --couleur-erreur-texte: #8c1d18;
+  --ombre-surelevee: 0 4px 12px 0 #161d1a24;
+  --police-titre: "Barlow", system-ui, sans-serif;
+  --police-corps: "Noto Sans", system-ui, sans-serif;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--couleur-fond-page);
+  color: var(--couleur-texte-principal);
+  font: 400 14px/22px var(--police-corps);
+}
+
+/* Mise en page : marque et carte centrées, pied de page en bas (cadre Figma 1440 × 900). */
+.page {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0 16px;
+}
+.page__espace {
+  flex: 1 0 0;
+  min-height: 24px;
+}
+
+.marque {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 24px;
+  font: 600 22px/30px var(--police-titre); /* Marque/Nom du produit — accueil */
+  color: var(--couleur-texte-principal);
+}
+.marque img {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+}
+
+.carte {
+  width: 460px;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 32px 36px;
+  background: var(--couleur-fond-surface);
+  border-radius: 12px;
+  box-shadow: var(--ombre-surelevee); /* Ombre/Surélevée */
+}
+
+.entete {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.entete h1 {
+  margin: 0;
+  font: 600 28px/36px var(--police-titre); /* Titre/H1 */
+}
+.entete p {
+  margin: 0;
+  color: var(--couleur-texte-secondaire);
+}
+
+/* Formulaire : même espacement vertical que la carte (18 px). */
+.formulaire {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+/* Blocs de message */
+.bloc {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid;
+  border-radius: 8px;
+}
+.bloc--erreur {
+  background: var(--couleur-erreur-fond);
+  border-color: var(--couleur-erreur-bordure);
+  color: var(--couleur-erreur-texte);
+}
+.bloc--neutre {
+  background: var(--couleur-fond-entete-tableau);
+  border-color: var(--couleur-bordure-forte);
+}
+.bloc--info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 16px;
+  border-radius: 6px;
+  background: var(--couleur-fond-entete-tableau);
+  border-color: var(--couleur-bordure-defaut);
+}
+.bloc--info strong {
+  font-weight: 600;
+}
+.bloc--info span {
+  font-size: 12px;
+  line-height: 18px; /* Corps/Petit */
+  color: var(--couleur-texte-secondaire);
+}
+
+/* Champ texte (composant Figma 10:63) */
+.champ {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.champ label {
+  font: 500 13px/20px var(--police-corps); /* Libellé/Champ */
+}
+.champ input {
+  height: 40px;
+  width: 100%;
+  padding: 0 12px;
+  border: 1px solid var(--couleur-bordure-champ);
+  border-radius: 8px;
+  background: var(--couleur-fond-surface);
+  color: var(--couleur-texte-principal);
+  font: 400 14px/22px var(--police-corps);
+}
+.champ input::placeholder {
+  color: var(--couleur-texte-secondaire);
+  opacity: 1;
+}
+
+.lien-ligne {
+  display: flex;
+  justify-content: flex-end;
+}
+.lien {
+  font-weight: 600; /* Corps/Fort */
+  color: var(--couleur-texte-accent);
+  text-decoration: none;
+}
+.lien:hover {
+  text-decoration: underline;
+}
+
+/* Bouton (composant Figma 10:19) */
+.bouton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  padding: 10px 16px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font: 500 14px/20px var(--police-corps); /* Libellé/Bouton */
+  text-decoration: none;
+  cursor: pointer;
+}
+.bouton--principal {
+  background: var(--couleur-fond-accent);
+  color: var(--couleur-texte-inverse);
+}
+.bouton--principal:hover {
+  background: var(--couleur-fond-accent-survol);
+}
+.bouton--secondaire {
+  background: var(--couleur-fond-surface);
+  border-color: var(--couleur-bordure-forte);
+  color: var(--couleur-texte-principal);
+}
+/* Variante « En cours » : empêche le double envoi pendant la requête. */
+.bouton[aria-disabled="true"] {
+  background: var(--couleur-fond-desactive);
+  color: var(--couleur-texte-desactive);
+  cursor: progress;
+}
+
+/* Focus clavier visible partout (BSF-28, D-056) : anneau 2 px décalé de 2 px. */
+:focus-visible {
+  outline: 2px solid var(--couleur-bordure-focus);
+  outline-offset: 2px;
+}
+.champ input:focus-visible {
+  border-color: var(--couleur-bordure-focus);
+}
+
+.pied {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 20px;
+  padding: 24px 0;
+  font-size: 12px;
+  line-height: 18px; /* Corps/Petit */
+  color: var(--couleur-texte-accent);
+}
+
+/* Texte réservé aux lecteurs d'écran */
+.visuellement-masque {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+@media (max-width: 520px) {
+  .carte {
+    padding: 24px 20px;
+  }
+}

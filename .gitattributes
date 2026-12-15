@@ -3,3 +3,7 @@
 # Scripts Windows : fins de ligne CRLF, sinon cmd.exe peut mal lire les étiquettes
 *.cmd text eol=crlf
 *.bat text eol=crlf
+# Polices et images : jamais de conversion de fins de ligne
+*.woff2 binary
+*.png binary
+*.ico binary

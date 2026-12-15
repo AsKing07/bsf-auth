@@ -10,6 +10,7 @@ import java.util.UUID;
 import fr.bsf.auth.account.PasswordChangeService;
 import fr.bsf.auth.api.ApiSecurityErrors;
 import fr.bsf.auth.api.IssuedAfterPasswordChangeValidator;
+import fr.bsf.auth.login.LoginFailureHandler;
 import fr.bsf.auth.user.BsfUser;
 import fr.bsf.auth.user.BsfUserDetailsService;
 import fr.bsf.auth.user.InMemoryUserDirectory;
@@ -32,6 +33,8 @@ import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.authentication.AccountStatusUserDetailsChecker;
+import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -128,9 +131,31 @@ public class SecurityConfig {
     @Order(3)
     SecurityFilterChain defaultSecurityFilterChain(HttpSecurity http) throws Exception {
         http
-            .authorizeHttpRequests((authorize) -> authorize.anyRequest().authenticated())
-            .formLogin(Customizer.withDefaults());
+            .authorizeHttpRequests((authorize) -> authorize
+                // "/login" explicitement : le permitAll() de formLogin ne couvre pas /login?error ni /login?desactive.
+                .requestMatchers("/login", "/css/**", "/fonts/**", "/img/**", "/js/**", "/error").permitAll()
+                .anyRequest().authenticated())
+            // Page de connexion de bsf-auth (D-040), maquette BSF-30 : templates/login.html.
+            .formLogin((form) -> form
+                .loginPage("/login")
+                .failureHandler(new LoginFailureHandler())
+                .permitAll());
         return http.build();
+    }
+
+    /**
+     * Le mot de passe est vérifié <strong>avant</strong> l'état du compte. Par défaut, Spring Security refuse
+     * un compte désactivé avant de regarder le mot de passe : la page « Accès impossible » révélerait alors
+     * à n'importe qui qu'une adresse correspond à un compte désactivé. Ici, sans le bon mot de passe,
+     * la réponse est la même que pour une adresse inconnue (BSF-10).
+     */
+    @Bean
+    DaoAuthenticationProvider authenticationProvider(UserDetailsService userDetailsService, PasswordEncoder encoder) {
+        DaoAuthenticationProvider provider = new DaoAuthenticationProvider(userDetailsService);
+        provider.setPasswordEncoder(encoder);
+        provider.setPreAuthenticationChecks((user) -> { });
+        provider.setPostAuthenticationChecks(new AccountStatusUserDetailsChecker());
+        return provider;
     }
 
     @Bean
@@ -175,13 +200,15 @@ public class SecurityConfig {
     @Bean
     RegisteredClientRepository registeredClientRepository() {
         return new InMemoryRegisteredClientRepository(
-            publicClient(PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI),
-            publicClient(PASSEPORT_CLIENT_ID, PASSEPORT_REDIRECT_URI));
+            publicClient(PORTAIL_CLIENT_ID, "Portail B-School Factory", PORTAIL_REDIRECT_URI),
+            publicClient(PASSEPORT_CLIENT_ID, "Passeport digital", PASSEPORT_REDIRECT_URI));
     }
 
-    private static RegisteredClient publicClient(String clientId, String redirectUri) {
+    /** @param clientName nom affiché sur la page de connexion (« redirigé depuis le … ») */
+    private static RegisteredClient publicClient(String clientId, String clientName, String redirectUri) {
         return RegisteredClient.withId(UUID.randomUUID().toString())
             .clientId(clientId)
+            .clientName(clientName)
             .clientAuthenticationMethod(ClientAuthenticationMethod.NONE)
             .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
             .redirectUri(redirectUri)
