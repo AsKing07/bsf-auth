@@ -4,10 +4,16 @@ import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.interfaces.RSAPrivateKey;
 import java.security.interfaces.RSAPublicKey;
+import java.time.Clock;
 import java.util.UUID;
 
+import fr.bsf.auth.account.PasswordChangeService;
+import fr.bsf.auth.api.ApiSecurityErrors;
+import fr.bsf.auth.api.IssuedAfterPasswordChangeValidator;
+import fr.bsf.auth.user.BsfUser;
 import fr.bsf.auth.user.BsfUserDetailsService;
 import fr.bsf.auth.user.InMemoryUserDirectory;
+import fr.bsf.auth.user.PasswordStore;
 import fr.bsf.auth.user.UserDirectory;
 
 import com.nimbusds.jose.JOSEException;
@@ -25,13 +31,16 @@ import org.springframework.http.MediaType;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.core.oidc.OidcScopes;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.authorization.client.InMemoryRegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
@@ -86,9 +95,37 @@ public class SecurityConfig {
         return http.build();
     }
 
-    /** Chaîne par défaut : la page de connexion (formulaire) pour tout le reste. */
+    /**
+     * Chaîne des API de {@code bsf-auth} ({@code /api/**}) : jeton d'accès obligatoire, sans session ni cookie,
+     * donc sans CSRF. Erreurs 401 et 403 au format commun. Un jeton émis avant le dernier changement de
+     * mot de passe de son titulaire est refusé.
+     */
     @Bean
     @Order(2)
+    SecurityFilterChain apiSecurityFilterChain(HttpSecurity http, RSAKey rsaKey, PasswordStore passwords)
+            throws Exception {
+        NimbusJwtDecoder decoder = NimbusJwtDecoder.withPublicKey(rsaKey.toRSAPublicKey()).build();
+        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
+            JwtValidators.createDefault(), new IssuedAfterPasswordChangeValidator(passwords)));
+        ApiSecurityErrors errors = new ApiSecurityErrors();
+        http
+            .securityMatcher("/api/**")
+            .authorizeHttpRequests((authorize) -> authorize.anyRequest().authenticated())
+            .sessionManagement((session) -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            .csrf((csrf) -> csrf.disable())
+            .oauth2ResourceServer((resourceServer) -> resourceServer
+                .jwt((jwt) -> jwt.decoder(decoder))
+                .authenticationEntryPoint(errors)
+                .accessDeniedHandler(errors))
+            .exceptionHandling((exceptions) -> exceptions
+                .authenticationEntryPoint(errors)
+                .accessDeniedHandler(errors));
+        return http.build();
+    }
+
+    /** Chaîne par défaut : la page de connexion (formulaire) pour tout le reste. */
+    @Bean
+    @Order(3)
     SecurityFilterChain defaultSecurityFilterChain(HttpSecurity http) throws Exception {
         http
             .authorizeHttpRequests((authorize) -> authorize.anyRequest().authenticated())
@@ -106,11 +143,32 @@ public class SecurityConfig {
         return new InMemoryUserDirectory();
     }
 
-    /** Comptes fictifs. Leur mot de passe commun vient de la configuration, jamais du code. */
+    /** Mots de passe hachés. Celui, commun, des comptes fictifs vient de la configuration, jamais du code. */
     @Bean
-    UserDetailsService userDetailsService(
+    PasswordStore passwordStore(
             UserDirectory directory, @Value("${bsf.dev.password}") String password, PasswordEncoder encoder) {
-        return new BsfUserDetailsService(directory, encoder.encode(password));
+        PasswordStore store = new PasswordStore();
+        String encoded = encoder.encode(password);
+        for (BsfUser user : directory.findAll()) {
+            store.initialize(user.id(), encoded);
+        }
+        return store;
+    }
+
+    @Bean
+    UserDetailsService userDetailsService(UserDirectory directory, PasswordStore passwords) {
+        return new BsfUserDetailsService(directory, passwords);
+    }
+
+    @Bean
+    Clock clock() {
+        return Clock.systemUTC();
+    }
+
+    @Bean
+    PasswordChangeService passwordChangeService(
+            UserDirectory directory, PasswordStore passwords, PasswordEncoder encoder, Clock clock) {
+        return new PasswordChangeService(directory, passwords, encoder, clock);
     }
 
     /** Le Portail et le Passeport, clients publics (applications web) : pas de secret, PKCE obligatoire. */

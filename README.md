@@ -2,7 +2,7 @@
 
 Service d'authentification partagé entre les trois produits du programme B-School Factory : Portail, Référentiel de compétences et Passeport Digital. Il porte les **comptes**, les **rôles** et l'émission des **jetons**.
 
-> **État : prototype aligné sur le contrat.** Le spike [BSF-9](https://bschool.atlassian.net/browse/BSF-9) a démontré le flux OpenID Connect le 02/11/2026 (D-019 validée). Depuis le 15/12 ([BSF-10](https://bschool.atlassian.net/browse/BSF-10)), les jetons ont la forme fixée par le contrat de [BSF-11](https://bschool.atlassian.net/browse/BSF-11) (15 tests automatisés). Ce n'est **pas encore le service** : voir [« Ce que le prototype ne fait pas »](#ce-que-le-prototype-ne-fait-pas) avant de construire dessus.
+> **État : prototype aligné sur le contrat.** Le spike [BSF-9](https://bschool.atlassian.net/browse/BSF-9) a démontré le flux OpenID Connect le 02/11/2026 (D-019 validée). Depuis le 15/12 ([BSF-10](https://bschool.atlassian.net/browse/BSF-10)), les jetons ont la forme fixée par le contrat de [BSF-11](https://bschool.atlassian.net/browse/BSF-11) (21 tests automatisés). Ce n'est **pas encore le service** : voir [« Ce que le prototype ne fait pas »](#ce-que-le-prototype-ne-fait-pas) avant de construire dessus.
 
 ## Ce que le service fournit
 
@@ -49,7 +49,7 @@ Prérequis : JDK 17 ou plus. Maven n'a pas à être installé : le **Maven Wrapp
 
 ```bash
 cd backend
-./mvnw clean test                               # 15 tests attendus, 0 échec (Windows : mvnw.cmd)
+./mvnw clean test                               # 21 tests attendus, 0 échec (Windows : mvnw.cmd)
 ```
 
 Pour le démarrer et voir la page de connexion dans un navigateur :
@@ -79,6 +79,11 @@ Clients déclarés (D-076) : `portail-dev` (retour `http://localhost:4200/callba
 
 Les variables d'environnement visées par le service sont listées dans [`.env.example`](.env.example) ; copier ce fichier en `.env` en local, sans jamais le versionner.
 
+### Changer son mot de passe
+
+`PUT /api/v1/me/password` avec le jeton d'accès, corps `{ "currentPassword", "newPassword" }` → **204**.
+400 `MOT_DE_PASSE_INCORRECT` si l'ancien est faux ; 400 `MOT_DE_PASSE_NON_CONFORME` si le nouveau fait moins de 12 caractères (règle **provisoire**) ou égale l'ancien ; 401 sans jeton valide. Les jetons émis avant le changement sont refusés **par l'API de `bsf-auth`** ; les autres produits, qui vérifient hors ligne, les acceptent jusqu'à leur expiration (durée de vie : ADR-003). En mémoire : un redémarrage rétablit le mot de passe de développement.
+
 ## Ce que le prototype ne fait pas
 
 À traiter avant d'en faire un service — ne pas supposer ces points acquis :
@@ -86,7 +91,7 @@ Les variables d'environnement visées par le service sont listées dans [`.env.e
 | Limite | Conséquence |
 |---|---|
 | Clé de signature **régénérée à chaque démarrage** | Tout redémarrage invalide les jetons émis. Il faut une clé persistante hors dépôt, avec rotation par `kid` |
-| Comptes (fictifs), clients et autorisations **en mémoire** | Rien n'est persisté. Base PostgreSQL et migrations à faire ([BSF-53](https://bschool.atlassian.net/browse/BSF-53)) |
+| Comptes (fictifs), mots de passe, clients et autorisations **en mémoire** | Rien n'est persisté. Base PostgreSQL et migrations à faire ([BSF-53](https://bschool.atlassian.net/browse/BSF-53)) |
 | Page de connexion **générée par Spring** | Anglais, hors charte, sans contrôle d'accessibilité. Page propre à maquetter ([BSF-30](https://bschool.atlassian.net/browse/BSF-30)) |
 | **HTTP**, pas HTTPS | Valable en local seulement. Hors local : ADR-006 |
 | Ni **client Angular**, ni vrai navigateur | CORS, `angular-oauth2-oidc` et la page `/callback` restent à éprouver ([BSF-10](https://bschool.atlassian.net/browse/BSF-10)) |

@@ -56,6 +56,9 @@ class OidcFlowTest {
 
     private static final String ALICE_EMAIL = "alice.martin@exemple.test";
     private static final String BRUNO_EMAIL_DESACTIVE = "bruno.petit@exemple.test";
+    private static final String HUGO_EMAIL = "hugo.nguyen@exemple.test";
+    private static final String CLAIRE_EMAIL = "claire.durand@exemple.test";
+    private static final String PASSWORD_PATH = "/api/v1/me/password";
     private static final Pattern UUID_V4 =
         Pattern.compile("[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}");
 
@@ -195,6 +198,73 @@ class OidcFlowTest {
         assertThat(afterLogin).contains("error").doesNotContain("code=");
     }
 
+    // ------------------------------------------------------------------ changer son mot de passe (BSF-10)
+
+    @Test
+    void sansJetonLeChangementDeMotDePasseRenvoie401AuFormatCommun() throws Exception {
+        HttpResponse<String> response = put(null, "{\"currentPassword\":\"x\",\"newPassword\":\"y\"}");
+        assertThat(response.statusCode()).isEqualTo(401);
+        assertThat(response.headers().firstValue("Content-Type").orElse("")).startsWith("application/json");
+        assertThat(response.body()).contains("\"code\":\"NON_AUTHENTIFIE\"", "\"path\":\"" + PASSWORD_PATH + "\"",
+            "\"status\":401", "\"timestamp\"");
+    }
+
+    @Test
+    void unJetonFalsifieEstRefuseParLApi() throws Exception {
+        String token = tokensFor(CLAIRE_EMAIL, PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI).access();
+        String tampered = token.substring(0, token.length() - 4) + (token.endsWith("AAAA") ? "BBBB" : "AAAA");
+        assertThat(put(tampered, body(PASSWORD, "un-nouveau-mot-de-passe")).statusCode()).isEqualTo(401);
+    }
+
+    @Test
+    void unAncienMotDePasseFauxEstRefuseEtRienNeChange() throws Exception {
+        String token = tokensFor(CLAIRE_EMAIL, PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI).access();
+        HttpResponse<String> response = put(token, body("pas-le-bon-mot-de-passe", "un-nouveau-mot-de-passe"));
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(response.body()).contains("\"code\":\"MOT_DE_PASSE_INCORRECT\"");
+        // Le mot de passe d'origine fonctionne toujours.
+        assertThat(tokensFor(CLAIRE_EMAIL, PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI).access()).isNotBlank();
+    }
+
+    @Test
+    void unNouveauMotDePasseTropCourtOuIdentiqueEstRefuse() throws Exception {
+        String token = tokensFor(CLAIRE_EMAIL, PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI).access();
+        HttpResponse<String> tooShort = put(token, body(PASSWORD, "court"));
+        assertThat(tooShort.statusCode()).isEqualTo(400);
+        assertThat(tooShort.body()).contains("\"code\":\"MOT_DE_PASSE_NON_CONFORME\"");
+        HttpResponse<String> same = put(token, body(PASSWORD, PASSWORD));
+        assertThat(same.statusCode()).isEqualTo(400);
+        assertThat(same.body()).contains("\"code\":\"MOT_DE_PASSE_NON_CONFORME\"");
+    }
+
+    @Test
+    void unCorpsIllisibleRenvoie400() throws Exception {
+        String token = tokensFor(CLAIRE_EMAIL, PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI).access();
+        HttpResponse<String> response = put(token, "{pas du json");
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(response.body()).contains("\"code\":\"REQUETE_INVALIDE\"");
+    }
+
+    @Test
+    void apresUnChangementReussiSeulLeNouveauMotDePasseEtLesNouveauxJetonsFonctionnent() throws Exception {
+        String newPassword = "nouveau-" + UUID.randomUUID();
+        String oldToken = tokensFor(HUGO_EMAIL, PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI).access();
+        Thread.sleep(1_100); // iat est à la seconde : le changement doit tomber dans une seconde postérieure
+
+        assertThat(put(oldToken, body(PASSWORD, newPassword)).statusCode()).isEqualTo(204);
+
+        // 1. Le jeton émis avant le changement est refusé par l'API de bsf-auth.
+        assertThat(put(oldToken, body(newPassword, "encore-un-autre-mot-de-passe")).statusCode()).isEqualTo(401);
+        // 2. L'ancien mot de passe ne permet plus de se connecter.
+        String refused = submitLogin(newBrowser(),
+            authorizeUrl(PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI, Pkce.generate().challenge(), "s"), HUGO_EMAIL, PASSWORD);
+        assertThat(refused).contains("/login?error");
+        // 3. Le nouveau mot de passe fonctionne, et le jeton obtenu est accepté par l'API.
+        String newToken = tokensFor(HUGO_EMAIL, newPassword, PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI).access();
+        HttpResponse<String> accepted = put(newToken, body("pas-le-bon-mot-de-passe", "encore-un-autre-mot-de-passe"));
+        assertThat(accepted.statusCode()).as("un 400 prouve que le jeton a été accepté").isEqualTo(400);
+    }
+
     // ------------------------------------------------------------------ le SSO, raison d'être de D-019
 
     @Test
@@ -308,9 +378,14 @@ class OidcFlowTest {
     }
 
     private static String authorizeAndLogin(HttpClient browser, String authorizeUrl, String email) throws Exception {
+        return authorizeAndLogin(browser, authorizeUrl, email, PASSWORD);
+    }
+
+    private static String authorizeAndLogin(HttpClient browser, String authorizeUrl, String email, String password)
+            throws Exception {
         String location = location(get(browser, authorizeUrl));
         if (resolve(location).getPath().equals("/login")) {
-            String afterLogin = submitLogin(browser, authorizeUrl, email);
+            String afterLogin = submitLogin(browser, authorizeUrl, email, password);
             assertThat(afterLogin).as("la connexion a échoué").doesNotContain("error");
             location = location(get(browser, resolve(afterLogin).toString()));
         }
@@ -319,18 +394,29 @@ class OidcFlowTest {
 
     /** Ouvre /oauth2/authorize, remplit le formulaire de connexion et renvoie l'adresse où le serveur redirige. */
     private static String submitLogin(HttpClient browser, String authorizeUrl, String email) throws Exception {
+        return submitLogin(browser, authorizeUrl, email, PASSWORD);
+    }
+
+    private static String submitLogin(HttpClient browser, String authorizeUrl, String email, String password)
+            throws Exception {
         String loginPage = location(get(browser, authorizeUrl));
         String page = get(browser, resolve(loginPage).toString()).body();
         Matcher csrf = CSRF.matcher(page);
         assertThat(csrf.find()).as("jeton CSRF introuvable dans la page de connexion").isTrue();
         return location(post(browser, base + "/login",
-            "username=" + enc(email) + "&password=" + enc(PASSWORD) + "&_csrf=" + enc(csrf.group(1))));
+            "username=" + enc(email) + "&password=" + enc(password) + "&_csrf=" + enc(csrf.group(1))));
     }
 
     /** Connexion complète d'un utilisateur sur un client, puis échange du code. */
     private static Tokens tokensFor(String email, String clientId, String redirectUri) throws Exception {
+        return tokensFor(email, PASSWORD, clientId, redirectUri);
+    }
+
+    private static Tokens tokensFor(String email, String password, String clientId, String redirectUri)
+            throws Exception {
         Pkce pkce = Pkce.generate();
-        String redirect = authorizeAndLogin(newBrowser(), authorizeUrl(clientId, redirectUri, pkce.challenge(), "s"), email);
+        String redirect = authorizeAndLogin(newBrowser(),
+            authorizeUrl(clientId, redirectUri, pkce.challenge(), "s"), email, password);
         HttpResponse<String> response = exchange(clientId, redirectUri, queryParam(redirect, "code"), pkce.verifier());
         assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
         return new Tokens(jsonString(response.body(), "access_token"), jsonString(response.body(), "id_token"));
@@ -375,6 +461,22 @@ class OidcFlowTest {
             .POST(HttpRequest.BodyPublishers.ofString(formBody))
             .build();
         return client.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    /** Appel d'API : PUT JSON sur /api/v1/me/password, avec le jeton s'il est fourni. */
+    private static HttpResponse<String> put(String accessToken, String json) throws Exception {
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(base + PASSWORD_PATH))
+            .header("Content-Type", "application/json")
+            .header("Accept", "application/json")
+            .PUT(HttpRequest.BodyPublishers.ofString(json));
+        if (accessToken != null) {
+            request.header("Authorization", "Bearer " + accessToken);
+        }
+        return newBrowser().send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static String body(String current, String next) {
+        return "{\"currentPassword\":\"" + current + "\",\"newPassword\":\"" + next + "\"}";
     }
 
     private static String location(HttpResponse<?> response) {

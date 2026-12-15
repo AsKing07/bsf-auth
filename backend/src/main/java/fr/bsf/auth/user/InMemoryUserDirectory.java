@@ -37,10 +37,22 @@ public class InMemoryUserDirectory implements UserDirectory {
             List.of("RESPONSABLE_PEDAGOGIQUE", "PORTEUR"), null, null, AccountStatus.ACTIF));
 
     private final Map<String, BsfUser> byEmail;
+    private final Map<UUID, BsfUser> byId;
 
     public InMemoryUserDirectory() {
         this.byEmail = DEV_USERS.stream()
             .collect(Collectors.toUnmodifiableMap((u) -> normalize(u.email()), Function.identity()));
+        this.byId = DEV_USERS.stream().collect(Collectors.toUnmodifiableMap(BsfUser::id, Function.identity()));
+    }
+
+    @Override
+    public Optional<BsfUser> findById(UUID id) {
+        return Optional.ofNullable(byId.get(id));
+    }
+
+    @Override
+    public List<BsfUser> findAll() {
+        return DEV_USERS;
     }
 
     @Override
