@@ -2,7 +2,7 @@
 
 Service d'authentification partagé entre les trois produits du programme B-School Factory : Portail, Référentiel de compétences et Passeport Digital. Il porte les **comptes**, les **rôles** et l'émission des **jetons**.
 
-> **État : prototype aligné sur le contrat.** Le spike [BSF-9](https://bschool.atlassian.net/browse/BSF-9) a démontré le flux OpenID Connect le 02/11/2026 (D-019 validée). Depuis le 15/12 ([BSF-10](https://bschool.atlassian.net/browse/BSF-10)), les jetons ont la forme fixée par le contrat de [BSF-11](https://bschool.atlassian.net/browse/BSF-11) (28 tests automatisés). Ce n'est **pas encore le service** : voir [« Ce que le prototype ne fait pas »](#ce-que-le-prototype-ne-fait-pas) avant de construire dessus.
+> **État : prototype aligné sur le contrat.** Le spike [BSF-9](https://bschool.atlassian.net/browse/BSF-9) a démontré le flux OpenID Connect le 02/11/2026 (D-019 validée). Depuis le 15/12 ([BSF-10](https://bschool.atlassian.net/browse/BSF-10)), les jetons ont la forme fixée par le contrat de [BSF-11](https://bschool.atlassian.net/browse/BSF-11) (29 tests automatisés). Ce n'est **pas encore le service** : voir [« Ce que le prototype ne fait pas »](#ce-que-le-prototype-ne-fait-pas) avant de construire dessus.
 
 ## Ce que le service fournit
 
@@ -49,7 +49,7 @@ Prérequis : JDK 17 ou plus. Maven n'a pas à être installé : le **Maven Wrapp
 
 ```bash
 cd backend
-./mvnw clean test                               # 28 tests attendus, 0 échec (Windows : mvnw.cmd)
+./mvnw clean test                               # 29 tests attendus, 0 échec (Windows : mvnw.cmd)
 ```
 
 Pour le démarrer et voir la page de connexion dans un navigateur :
@@ -102,7 +102,7 @@ Servie par `bsf-auth` sur `/login` (D-040), d'après la maquette **BSF-30** du f
 |---|---|
 | Clé de signature **régénérée à chaque démarrage** | Tout redémarrage invalide les jetons émis. Il faut une clé persistante hors dépôt, avec rotation par `kid` |
 | Comptes (fictifs), mots de passe, clients et autorisations **en mémoire** | Rien n'est persisté. Base PostgreSQL et migrations à faire ([BSF-53](https://bschool.atlassian.net/browse/BSF-53)) |
-| Page de connexion **sans « Mot de passe oublié ? »** | Le lien de la maquette apparaîtra avec sa page ([BSF-21](https://bschool.atlassian.net/browse/BSF-21)) ; les liens du pied de page sont du texte tant que leurs pages n'existent pas |
+| « Mot de passe oublié ? » **affiché mais inactif** | Le parcours de réinitialisation arrivera d'un bloc, envoi d'e-mail compris ([BSF-21](https://bschool.atlassian.net/browse/BSF-21)) ; les liens du pied de page sont du texte tant que leurs pages n'existent pas |
 | **HTTP**, pas HTTPS | Valable en local seulement. Hors local : ADR-006 |
 | Ni **client Angular**, ni vrai navigateur | CORS, `angular-oauth2-oidc` et la page `/callback` restent à éprouver ([BSF-10](https://bschool.atlassian.net/browse/BSF-10)) |
 | Pas de **jetons de rafraîchissement**, pas de **déconnexion** | À décider dans ADR-003 ([BSF-54](https://bschool.atlassian.net/browse/BSF-54)) |

@@ -206,6 +206,13 @@ body {
 .lien:hover {
   text-decoration: underline;
 }
+/* Lien inactif : même apparence que dans la maquette, mais rien ne réagit au survol ni au clic. */
+.lien--inactif {
+  cursor: default;
+}
+.lien--inactif:hover {
+  text-decoration: none;
+}
 
 /* Bouton (composant Figma 10:19) */
 .bouton {

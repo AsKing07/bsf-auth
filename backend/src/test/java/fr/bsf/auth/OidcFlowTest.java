@@ -224,6 +224,15 @@ class OidcFlowTest {
     }
 
     @Test
+    void leLienMotDePasseOublieEstAfficheMaisInactif() throws Exception {
+        String page = get(newBrowser(), base + "/login").body();
+        Matcher link = Pattern.compile("<a[^>]*id=\"lien-mot-de-passe-oublie\"[^>]*>").matcher(page);
+        assertThat(link.find()).as("lien présent, comme dans la maquette").isTrue();
+        assertThat(link.group()).contains("aria-disabled=\"true\"").doesNotContain("href");
+        assertThat(page).contains("Mot de passe oublié ?");
+    }
+
+    @Test
     void lesRessourcesDeLaPageSontPubliques() throws Exception {
         for (String path : new String[] {"/css/bsf-auth.css", "/img/logo-symbole.svg", "/js/connexion.js",
                 "/fonts/noto-sans-latin-400-normal.woff2", "/fonts/barlow-latin-600-normal.woff2"}) {

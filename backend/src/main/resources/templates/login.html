@@ -67,9 +67,14 @@
                  th:attr="aria-describedby=${error} ? 'erreur-connexion' : null">
         </div>
         <!--
-          « Mot de passe oublié ? » : le lien de la maquette apparaîtra avec sa page (BSF-21).
-          Le montrer avant mènerait à une page qui n'existe pas.
+          « Mot de passe oublié ? » : affiché comme dans la maquette, mais INACTIF tant que le parcours de
+          réinitialisation n'existe pas (BSF-21, avec l'envoi d'e-mail). Sans href : ni cliquable, ni atteint
+          au clavier. Les lecteurs d'écran entendent qu'il n'est pas encore disponible.
         -->
+        <div class="lien-ligne">
+          <a class="lien lien--inactif" id="lien-mot-de-passe-oublie" aria-disabled="true">Mot de passe oublié ?<span
+             class="visuellement-masque"> (bientôt disponible)</span></a>
+        </div>
         <button type="submit" class="bouton bouton--principal" id="bouton-connexion">Se connecter</button>
       </form>
     </th:block>
