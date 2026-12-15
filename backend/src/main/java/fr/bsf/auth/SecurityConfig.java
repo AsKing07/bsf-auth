@@ -4,9 +4,11 @@ import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.interfaces.RSAPrivateKey;
 import java.security.interfaces.RSAPublicKey;
-import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Collectors;
+
+import fr.bsf.auth.user.BsfUserDetailsService;
+import fr.bsf.auth.user.InMemoryUserDirectory;
+import fr.bsf.auth.user.UserDirectory;
 
 import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.jwk.JWKSet;
@@ -23,8 +25,6 @@ import org.springframework.http.MediaType;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
-import org.springframework.security.core.GrantedAuthority;
-import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -33,7 +33,6 @@ import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
 import org.springframework.security.oauth2.core.oidc.OidcScopes;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
-import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
 import org.springframework.security.oauth2.server.authorization.client.InMemoryRegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
@@ -41,37 +40,33 @@ import org.springframework.security.oauth2.server.authorization.settings.Authori
 import org.springframework.security.oauth2.server.authorization.settings.ClientSettings;
 import org.springframework.security.oauth2.server.authorization.token.JwtEncodingContext;
 import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenCustomizer;
-import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.util.matcher.MediaTypeRequestMatcher;
 
 /**
- * Configuration minimale du serveur d'autorisation pour le spike BSF-9.
+ * Serveur d'autorisation OIDC de {@code bsf-auth}, aligné sur le contrat BSF-11
+ * ({@code bsf-contracts/auth/openapi.yaml}). Issu du spike BSF-9.
  *
- * <p>Ce que le spike veut prouver (D-019) : un utilisateur se connecte via la redirection,
- * et le jeton reçu se valide avec la clé publique publiée sur l'endpoint JWKS.
- *
- * <p>Écarts volontaires avec la configuration d'exemple de la documentation :
  * <ul>
- *   <li>client public + PKCE obligatoire (c'est ce que fera le front Angular) ;</li>
- *   <li>endpoint JWKS déplacé sur {@code /.well-known/jwks.json}, chemin retenu dans
- *       {@code API_CONTRACTS.md} §7 (le chemin par défaut du framework est {@code /oauth2/jwks}) ;</li>
- *   <li>aucun mot de passe en dur : il est injecté à l'exécution ;</li>
- *   <li>claim {@code roles} ajouté au jeton d'accès (D-014 : comptes et rôles partagés).</li>
+ *   <li>clients publics + PKCE obligatoire, un client par produit, une adresse de retour par client (D-076) ;</li>
+ *   <li>JWKS sur {@code /.well-known/jwks.json} (défaut du framework : {@code /oauth2/jwks}) ;</li>
+ *   <li>jetons : {@code sub} = UUID, {@code email}, {@code roles} — voir {@link TokenClaimsCustomizer} ;</li>
+ *   <li>aucun mot de passe en dur : celui des comptes de développement est injecté à l'exécution.</li>
  * </ul>
+ *
+ * <p>Encore en mémoire (comptes, clients, autorisations, clé de signature) : base en BSF-53, clé en ADR-003.
  */
 @Configuration
 @EnableWebSecurity
 public class SecurityConfig {
 
-    public static final String CLIENT_ID = "portail-spike";
-    public static final String REDIRECT_URI = "http://127.0.0.1:4200/callback";
-    /** Second produit fictif, pour prouver le SSO : il réutilise la session ouverte par le premier. */
-    public static final String SECOND_CLIENT_ID = "referentiel-spike";
-    public static final String SECOND_REDIRECT_URI = "http://127.0.0.1:4300/callback";
+    /** Clients de développement (D-076). Les adresses de production viendront avec l'hébergement (ADR-006). */
+    public static final String PORTAIL_CLIENT_ID = "portail-dev";
+    public static final String PORTAIL_REDIRECT_URI = "http://localhost:4200/callback";
+    public static final String PASSEPORT_CLIENT_ID = "passeport-dev";
+    public static final String PASSEPORT_REDIRECT_URI = "http://localhost:4201/callback";
     public static final String JWKS_PATH = "/.well-known/jwks.json";
-    public static final String SPIKE_USERNAME = "alice.test";
 
     /** Chaîne dédiée aux endpoints du protocole (authorize, token, jwks, discovery). */
     @Bean
@@ -106,23 +101,24 @@ public class SecurityConfig {
         return PasswordEncoderFactories.createDelegatingPasswordEncoder();
     }
 
-    /** Utilisateur fictif unique. Le mot de passe vient de la configuration, jamais du code. */
     @Bean
-    UserDetailsService userDetailsService(
-            @Value("${bsf.spike.user.password}") String password, PasswordEncoder encoder) {
-        return new InMemoryUserDetailsManager(
-            User.withUsername(SPIKE_USERNAME).password(encoder.encode(password)).roles("PORTEUR").build());
+    UserDirectory userDirectory() {
+        return new InMemoryUserDirectory();
     }
 
-    /**
-     * Deux produits déclarés : le Portail et un second produit fictif (le Référentiel),
-     * tous deux clients publics (SPA) : pas de secret, PKCE obligatoire.
-     */
+    /** Comptes fictifs. Leur mot de passe commun vient de la configuration, jamais du code. */
+    @Bean
+    UserDetailsService userDetailsService(
+            UserDirectory directory, @Value("${bsf.dev.password}") String password, PasswordEncoder encoder) {
+        return new BsfUserDetailsService(directory, encoder.encode(password));
+    }
+
+    /** Le Portail et le Passeport, clients publics (applications web) : pas de secret, PKCE obligatoire. */
     @Bean
     RegisteredClientRepository registeredClientRepository() {
         return new InMemoryRegisteredClientRepository(
-            publicClient(CLIENT_ID, REDIRECT_URI),
-            publicClient(SECOND_CLIENT_ID, SECOND_REDIRECT_URI));
+            publicClient(PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI),
+            publicClient(PASSEPORT_CLIENT_ID, PASSEPORT_REDIRECT_URI));
     }
 
     private static RegisteredClient publicClient(String clientId, String redirectUri) {
@@ -133,6 +129,7 @@ public class SecurityConfig {
             .redirectUri(redirectUri)
             .scope(OidcScopes.OPENID)
             .scope(OidcScopes.PROFILE)
+            .scope(OidcScopes.EMAIL)
             .clientSettings(ClientSettings.builder()
                 .requireProofKey(true)
                 .requireAuthorizationConsent(false)
@@ -172,18 +169,8 @@ public class SecurityConfig {
         return AuthorizationServerSettings.builder().jwkSetEndpoint(JWKS_PATH).build();
     }
 
-    /** Ajoute au jeton d'accès la liste des rôles (sans le préfixe ROLE_). */
     @Bean
-    OAuth2TokenCustomizer<JwtEncodingContext> rolesClaimCustomizer() {
-        return (context) -> {
-            if (OAuth2TokenType.ACCESS_TOKEN.equals(context.getTokenType())) {
-                Set<String> roles = context.getPrincipal().getAuthorities().stream()
-                    .map(GrantedAuthority::getAuthority)
-                    .filter((authority) -> authority.startsWith("ROLE_"))
-                    .map((authority) -> authority.substring("ROLE_".length()))
-                    .collect(Collectors.toSet());
-                context.getClaims().claim("roles", roles);
-            }
-        };
+    OAuth2TokenCustomizer<JwtEncodingContext> tokenClaimsCustomizer(UserDirectory directory) {
+        return new TokenClaimsCustomizer(directory);
     }
 }
