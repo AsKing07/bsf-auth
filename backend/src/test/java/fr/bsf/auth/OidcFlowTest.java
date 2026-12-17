@@ -143,6 +143,11 @@ class OidcFlowTest {
         assertThat(idToken.getSubject()).isEqualTo(ALICE.toString());
         assertThat(idToken.getClaimAsString("email")).isEqualTo(ALICE_EMAIL);
         assertThat(idToken.getClaimAsStringList("roles")).containsExactly("ALTERNANT");
+        // Portée « profile » : prénom et nom pour l'affichage ; jamais dans le jeton d'accès.
+        assertThat(idToken.getClaimAsString("given_name")).isEqualTo("Alice");
+        assertThat(idToken.getClaimAsString("family_name")).isEqualTo("Martin");
+        Jwt access = decodeViaJwks(tokensFor(ALICE_EMAIL, PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI).access());
+        assertThat(access.getClaims()).doesNotContainKeys("given_name", "family_name");
     }
 
     @Test
@@ -209,6 +214,37 @@ class OidcFlowTest {
         assertThat(disabledWrongPassword).endsWith("/login?error");
         assertThat(unknown).isEqualTo(disabledWrongPassword);
         assertThat(knownWrongPassword).isEqualTo(disabledWrongPassword);
+    }
+
+    // ------------------------------------------------------------------ CORS : appels depuis le navigateur
+
+    @Test
+    void lesApplicationsDeclareesPeuventAppelerLeJetonDepuisLeNavigateur() throws Exception {
+        for (String origin : new String[] {"http://localhost:4200", "http://localhost:4201"}) {
+            HttpResponse<String> preflight = preflight(base + "/oauth2/token", origin, "POST");
+            assertThat(preflight.statusCode()).as(origin).isEqualTo(200);
+            assertThat(preflight.headers().firstValue("Access-Control-Allow-Origin")).hasValue(origin);
+            assertThat(preflight.headers().firstValue("Access-Control-Allow-Credentials")).isEmpty();
+        }
+        HttpResponse<String> jwks = newBrowser().send(HttpRequest.newBuilder(URI.create(base + JWKS_PATH))
+            .header("Origin", "http://localhost:4201").GET().build(), HttpResponse.BodyHandlers.ofString());
+        assertThat(jwks.headers().firstValue("Access-Control-Allow-Origin")).hasValue("http://localhost:4201");
+    }
+
+    @Test
+    void uneOrigineInconnueEstRefusee() throws Exception {
+        HttpResponse<String> preflight = preflight(base + "/oauth2/token", "http://site-inconnu.exemple.test", "POST");
+        assertThat(preflight.statusCode()).isEqualTo(403);
+        assertThat(preflight.headers().firstValue("Access-Control-Allow-Origin")).isEmpty();
+    }
+
+    private static HttpResponse<String> preflight(String url, String origin, String method) throws Exception {
+        HttpRequest request = HttpRequest.newBuilder(URI.create(url))
+            .header("Origin", origin)
+            .header("Access-Control-Request-Method", method)
+            .header("Access-Control-Request-Headers", "content-type")
+            .method("OPTIONS", HttpRequest.BodyPublishers.noBody()).build();
+        return newBrowser().send(request, HttpResponse.BodyHandlers.ofString());
     }
 
     // ------------------------------------------------------------------ la page de connexion (BSF-30)

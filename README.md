@@ -2,7 +2,7 @@
 
 Service d'authentification partagé entre les trois produits du programme B-School Factory : Portail, Référentiel de compétences et Passeport Digital. Il porte les **comptes**, les **rôles** et l'émission des **jetons**.
 
-> **État : prototype aligné sur le contrat.** Le spike [BSF-9](https://bschool.atlassian.net/browse/BSF-9) a démontré le flux OpenID Connect le 02/11/2026 (D-019 validée). Depuis le 15/12 ([BSF-10](https://bschool.atlassian.net/browse/BSF-10)), les jetons ont la forme fixée par le contrat de [BSF-11](https://bschool.atlassian.net/browse/BSF-11) (29 tests automatisés). Ce n'est **pas encore le service** : voir [« Ce que le prototype ne fait pas »](#ce-que-le-prototype-ne-fait-pas) avant de construire dessus.
+> **État : prototype aligné sur le contrat.** Le spike [BSF-9](https://bschool.atlassian.net/browse/BSF-9) a démontré le flux OpenID Connect le 02/11/2026 (D-019 validée). Depuis le 15/12 ([BSF-10](https://bschool.atlassian.net/browse/BSF-10)), les jetons ont la forme fixée par le contrat de [BSF-11](https://bschool.atlassian.net/browse/BSF-11) (31 tests automatisés). Ce n'est **pas encore le service** : voir [« Ce que le prototype ne fait pas »](#ce-que-le-prototype-ne-fait-pas) avant de construire dessus.
 
 ## Ce que le service fournit
 
@@ -49,7 +49,7 @@ Prérequis : JDK 17 ou plus. Maven n'a pas à être installé : le **Maven Wrapp
 
 ```bash
 cd backend
-./mvnw clean test                               # 29 tests attendus, 0 échec (Windows : mvnw.cmd)
+./mvnw clean test                               # 31 tests attendus, 0 échec (Windows : mvnw.cmd)
 ```
 
 Pour le démarrer et voir la page de connexion dans un navigateur :
@@ -78,6 +78,12 @@ L'application **refuse de démarrer sans ce mot de passe** : il n'y en a aucun d
 Clients déclarés (D-076) : `portail-dev` (retour `http://localhost:4200/callback`) et `passeport-dev` (retour `http://localhost:4201/callback`), portées `openid profile email`. Après connexion directe, `/` répond 404 — normal, il n'y a pas de page d'accueil.
 
 Les variables d'environnement visées par le service sont listées dans [`.env.example`](.env.example) ; copier ce fichier en `.env` en local, sans jamais le versionner.
+
+### Appels depuis le navigateur (CORS)
+
+Les applications web échangent le code contre les jetons depuis le navigateur : `/oauth2/token`, `/.well-known/*`, `/userinfo` et `/api/**` acceptent les origines `http://localhost:4200` (Portail) et `http://localhost:4201` (Passeport) — D-076. Autres origines : propriété `bsf.cors.allowed-origins` (liste séparée par des virgules), à fixer avec l'hébergement (ADR-006). Aucun cookie n'est accepté en CORS.
+
+Avec la portée `profile`, l'`id_token` porte aussi `given_name` et `family_name` (claims standard d'OpenID Connect), pour l'affichage ; jamais le jeton d'accès.
 
 ### La page de connexion
 

@@ -14,7 +14,8 @@ import org.springframework.security.oauth2.server.authorization.token.OAuth2Toke
  * <ul>
  *   <li>{@code sub} = UUID v4 de l'utilisateur, jamais son adresse de connexion (RG-23) ;</li>
  *   <li>{@code email} ;</li>
- *   <li>{@code roles}, codes sans préfixe {@code ROLE_}.</li>
+ *   <li>{@code roles}, codes sans préfixe {@code ROLE_} ;</li>
+ *   <li>dans l'{@code id_token} seulement, avec la portée {@code profile} : {@code given_name}, {@code family_name}.</li>
  * </ul>
  */
 public class TokenClaimsCustomizer implements OAuth2TokenCustomizer<JwtEncodingContext> {
@@ -40,5 +41,11 @@ public class TokenClaimsCustomizer implements OAuth2TokenCustomizer<JwtEncodingC
             .subject(user.id().toString())
             .claim("email", user.email())
             .claim("roles", user.roles());
+        // Portée « profile » : prénom et nom, claims standard d'OpenID Connect, pour l'affichage (id_token seulement).
+        if (ID_TOKEN.equals(type) && context.getAuthorizedScopes().contains("profile")) {
+            context.getClaims()
+                .claim("given_name", user.firstName())
+                .claim("family_name", user.lastName());
+        }
     }
 }

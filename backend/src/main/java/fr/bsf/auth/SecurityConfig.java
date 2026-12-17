@@ -5,6 +5,7 @@ import java.security.KeyPairGenerator;
 import java.security.interfaces.RSAPrivateKey;
 import java.security.interfaces.RSAPublicKey;
 import java.time.Clock;
+import java.util.List;
 import java.util.UUID;
 
 import fr.bsf.auth.account.PasswordChangeService;
@@ -53,6 +54,9 @@ import org.springframework.security.oauth2.server.authorization.settings.ClientS
 import org.springframework.security.oauth2.server.authorization.token.JwtEncodingContext;
 import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenCustomizer;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.util.matcher.MediaTypeRequestMatcher;
 
@@ -89,6 +93,8 @@ public class SecurityConfig {
                 http.securityMatcher(authorizationServer.getEndpointsMatcher());
                 authorizationServer.oidc(Customizer.withDefaults());
             })
+            // Les applications web appellent /oauth2/token et /.well-known/* depuis le navigateur.
+            .cors(Customizer.withDefaults())
             .authorizeHttpRequests((authorize) -> authorize.anyRequest().authenticated())
             // Une requête HTML non authentifiée sur /oauth2/authorize part vers la page de connexion.
             .exceptionHandling((exceptions) -> exceptions
@@ -113,6 +119,7 @@ public class SecurityConfig {
         ApiSecurityErrors errors = new ApiSecurityErrors();
         http
             .securityMatcher("/api/**")
+            .cors(Customizer.withDefaults())
             .authorizeHttpRequests((authorize) -> authorize.anyRequest().authenticated())
             .sessionManagement((session) -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .csrf((csrf) -> csrf.disable())
@@ -161,6 +168,29 @@ public class SecurityConfig {
     @Bean
     PasswordEncoder passwordEncoder() {
         return PasswordEncoderFactories.createDelegatingPasswordEncoder();
+    }
+
+    /**
+     * Origines des applications web autorisées à appeler bsf-auth depuis le navigateur (CORS) : en
+     * développement, le Portail (4200) et le Passeport (4201) — D-076. En production : la propriété
+     * {@code bsf.cors.allowed-origins} (ADR-006). Aucun cookie n'est envoyé en CORS : les appels portent
+     * le code PKCE ou le jeton d'accès, pas la session de bsf-auth.
+     */
+    @Bean
+    CorsConfigurationSource corsConfigurationSource(
+            @Value("${bsf.cors.allowed-origins:http://localhost:4200,http://localhost:4201}") List<String> origins) {
+        CorsConfiguration cors = new CorsConfiguration();
+        cors.setAllowedOrigins(origins);
+        cors.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "OPTIONS"));
+        cors.setAllowedHeaders(List.of("Authorization", "Content-Type"));
+        cors.setAllowCredentials(false);
+        cors.setMaxAge(3600L);
+        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        source.registerCorsConfiguration("/oauth2/token", cors);
+        source.registerCorsConfiguration("/.well-known/**", cors);
+        source.registerCorsConfiguration("/userinfo", cors);
+        source.registerCorsConfiguration("/api/**", cors);
+        return source;
     }
 
     @Bean
