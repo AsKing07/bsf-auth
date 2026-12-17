@@ -2,7 +2,7 @@
 
 Service d'authentification partagé entre les trois produits du programme B-School Factory : Portail, Référentiel de compétences et Passeport Digital. Il porte les **comptes**, les **rôles** et l'émission des **jetons**.
 
-> **État : prototype aligné sur le contrat.** Le spike [BSF-9](https://bschool.atlassian.net/browse/BSF-9) a démontré le flux OpenID Connect le 02/11/2026 (D-019 validée). Depuis le 15/12 ([BSF-10](https://bschool.atlassian.net/browse/BSF-10)), les jetons ont la forme fixée par le contrat de [BSF-11](https://bschool.atlassian.net/browse/BSF-11) (31 tests automatisés). Ce n'est **pas encore le service** : voir [« Ce que le prototype ne fait pas »](#ce-que-le-prototype-ne-fait-pas) avant de construire dessus.
+> **État : prototype aligné sur le contrat.** Le spike [BSF-9](https://bschool.atlassian.net/browse/BSF-9) a démontré le flux OpenID Connect le 02/11/2026 (D-019 validée). Depuis le 15/12 ([BSF-10](https://bschool.atlassian.net/browse/BSF-10)), les jetons ont la forme fixée par le contrat de [BSF-11](https://bschool.atlassian.net/browse/BSF-11) (34 tests automatisés). Ce n'est **pas encore le service** : voir [« Ce que le prototype ne fait pas »](#ce-que-le-prototype-ne-fait-pas) avant de construire dessus.
 
 ## Ce que le service fournit
 
@@ -49,18 +49,20 @@ Prérequis : JDK 17 ou plus. Maven n'a pas à être installé : le **Maven Wrapp
 
 ```bash
 cd backend
-./mvnw clean test                               # 31 tests attendus, 0 échec (Windows : mvnw.cmd)
+./mvnw clean test                               # 34 tests attendus, 0 échec (Windows : mvnw.cmd)
 ```
 
-Pour le démarrer et voir la page de connexion dans un navigateur :
+Pour le démarrer et voir la page de connexion dans un navigateur, le plus simple : copier `.env.example` en `.env` **à la racine du dépôt**, y renseigner `BSF_DEV_PASSWORD`, puis :
 
 ```bash
-export BSF_DEV_PASSWORD="<au choix>"            # bash/zsh
-./mvnw spring-boot:run                          # http://127.0.0.1:9000
+cd backend
+./mvnw spring-boot:run                          # http://127.0.0.1:9000 (Windows : mvnw.cmd)
 ```
 
+Le fichier `.env` n'est jamais versionné. Il est lu au démarrage s'il existe (format `NOM=valeur`, **sans guillemets ni `export`**) ; une vraie variable d'environnement passe avant lui, et `--bsf.env-file=...` désigne un autre fichier. Sans `.env`, la variable suffit :
+
 ```powershell
-$env:BSF_DEV_PASSWORD="<au choix>"              # PowerShell
+$env:BSF_DEV_PASSWORD="<au choix>"              # PowerShell ; bash : export BSF_DEV_PASSWORD=...
 mvnw.cmd spring-boot:run
 ```
 
