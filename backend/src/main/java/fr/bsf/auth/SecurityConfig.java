@@ -1,12 +1,23 @@
 package fr.bsf.auth;
 
+import java.net.URI;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.interfaces.RSAPrivateKey;
 import java.security.interfaces.RSAPublicKey;
-import java.util.Set;
+import java.time.Clock;
+import java.util.List;
 import java.util.UUID;
-import java.util.stream.Collectors;
+
+import fr.bsf.auth.account.PasswordChangeService;
+import fr.bsf.auth.api.ApiSecurityErrors;
+import fr.bsf.auth.api.IssuedAfterPasswordChangeValidator;
+import fr.bsf.auth.login.LoginFailureHandler;
+import fr.bsf.auth.user.BsfUser;
+import fr.bsf.auth.user.BsfUserDetailsService;
+import fr.bsf.auth.user.InMemoryUserDirectory;
+import fr.bsf.auth.user.PasswordStore;
+import fr.bsf.auth.user.UserDirectory;
 
 import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.jwk.JWKSet;
@@ -15,6 +26,8 @@ import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
 import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.proc.SecurityContext;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -23,17 +36,19 @@ import org.springframework.http.MediaType;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
-import org.springframework.security.core.GrantedAuthority;
-import org.springframework.security.core.userdetails.User;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.authentication.AccountStatusUserDetailsChecker;
+import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.core.oidc.OidcScopes;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
-import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
 import org.springframework.security.oauth2.server.authorization.client.InMemoryRegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
@@ -41,37 +56,42 @@ import org.springframework.security.oauth2.server.authorization.settings.Authori
 import org.springframework.security.oauth2.server.authorization.settings.ClientSettings;
 import org.springframework.security.oauth2.server.authorization.token.JwtEncodingContext;
 import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenCustomizer;
-import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.util.matcher.MediaTypeRequestMatcher;
 
 /**
- * Configuration minimale du serveur d'autorisation pour le spike BSF-9.
+ * Serveur d'autorisation OIDC de {@code bsf-auth}, aligné sur le contrat BSF-11
+ * ({@code bsf-contracts/auth/openapi.yaml}). Issu du spike BSF-9.
  *
- * <p>Ce que le spike veut prouver (D-019) : un utilisateur se connecte via la redirection,
- * et le jeton reçu se valide avec la clé publique publiée sur l'endpoint JWKS.
- *
- * <p>Écarts volontaires avec la configuration d'exemple de la documentation :
  * <ul>
- *   <li>client public + PKCE obligatoire (c'est ce que fera le front Angular) ;</li>
- *   <li>endpoint JWKS déplacé sur {@code /.well-known/jwks.json}, chemin retenu dans
- *       {@code API_CONTRACTS.md} §7 (le chemin par défaut du framework est {@code /oauth2/jwks}) ;</li>
- *   <li>aucun mot de passe en dur : il est injecté à l'exécution ;</li>
- *   <li>claim {@code roles} ajouté au jeton d'accès (D-014 : comptes et rôles partagés).</li>
+ *   <li>clients publics + PKCE obligatoire, un client par produit, une adresse de retour par client (D-076) ;</li>
+ *   <li>JWKS sur {@code /.well-known/jwks.json} (défaut du framework : {@code /oauth2/jwks}) ;</li>
+ *   <li>jetons : {@code sub} = UUID, {@code email}, {@code roles} — voir {@link TokenClaimsCustomizer} ;</li>
+ *   <li>aucun mot de passe en dur : celui des comptes de développement est injecté à l'exécution.</li>
  * </ul>
+ *
+ * <p>Encore en mémoire (comptes, clients, autorisations, clé de signature) : base en BSF-53, clé en ADR-003.
  */
 @Configuration
 @EnableWebSecurity
 public class SecurityConfig {
 
-    public static final String CLIENT_ID = "portail-spike";
-    public static final String REDIRECT_URI = "http://127.0.0.1:4200/callback";
-    /** Second produit fictif, pour prouver le SSO : il réutilise la session ouverte par le premier. */
-    public static final String SECOND_CLIENT_ID = "referentiel-spike";
-    public static final String SECOND_REDIRECT_URI = "http://127.0.0.1:4300/callback";
+    private static final Logger LOG = LoggerFactory.getLogger(SecurityConfig.class);
+
+    /** Clients de développement (D-076). Les adresses de production viendront avec l'hébergement (ADR-006). */
+    public static final String PORTAIL_CLIENT_ID = "portail-dev";
+    public static final String PASSEPORT_CLIENT_ID = "passeport-dev";
+    /**
+     * Adresses de retour par défaut, en développement (D-076). Réglables par {@code BSF_PORTAIL_REDIRECT_URI}
+     * et {@code BSF_PASSEPORT_REDIRECT_URI} (application.properties).
+     */
+    public static final String PORTAIL_REDIRECT_URI = "http://localhost:4200/callback";
+    public static final String PASSEPORT_REDIRECT_URI = "http://localhost:4201/callback";
     public static final String JWKS_PATH = "/.well-known/jwks.json";
-    public static final String SPIKE_USERNAME = "alice.test";
 
     /** Chaîne dédiée aux endpoints du protocole (authorize, token, jwks, discovery). */
     @Bean
@@ -82,6 +102,8 @@ public class SecurityConfig {
                 http.securityMatcher(authorizationServer.getEndpointsMatcher());
                 authorizationServer.oidc(Customizer.withDefaults());
             })
+            // Les applications web appellent /oauth2/token et /.well-known/* depuis le navigateur.
+            .cors(Customizer.withDefaults())
             .authorizeHttpRequests((authorize) -> authorize.anyRequest().authenticated())
             // Une requête HTML non authentifiée sur /oauth2/authorize part vers la page de connexion.
             .exceptionHandling((exceptions) -> exceptions
@@ -91,14 +113,65 @@ public class SecurityConfig {
         return http.build();
     }
 
-    /** Chaîne par défaut : la page de connexion (formulaire) pour tout le reste. */
+    /**
+     * Chaîne des API de {@code bsf-auth} ({@code /api/**}) : jeton d'accès obligatoire, sans session ni cookie,
+     * donc sans CSRF. Erreurs 401 et 403 au format commun. Un jeton émis avant le dernier changement de
+     * mot de passe de son titulaire est refusé.
+     */
     @Bean
     @Order(2)
+    SecurityFilterChain apiSecurityFilterChain(HttpSecurity http, RSAKey rsaKey, PasswordStore passwords)
+            throws Exception {
+        NimbusJwtDecoder decoder = NimbusJwtDecoder.withPublicKey(rsaKey.toRSAPublicKey()).build();
+        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
+            JwtValidators.createDefault(), new IssuedAfterPasswordChangeValidator(passwords)));
+        ApiSecurityErrors errors = new ApiSecurityErrors();
+        http
+            .securityMatcher("/api/**")
+            .cors(Customizer.withDefaults())
+            .authorizeHttpRequests((authorize) -> authorize.anyRequest().authenticated())
+            .sessionManagement((session) -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            .csrf((csrf) -> csrf.disable())
+            .oauth2ResourceServer((resourceServer) -> resourceServer
+                .jwt((jwt) -> jwt.decoder(decoder))
+                .authenticationEntryPoint(errors)
+                .accessDeniedHandler(errors))
+            .exceptionHandling((exceptions) -> exceptions
+                .authenticationEntryPoint(errors)
+                .accessDeniedHandler(errors));
+        return http.build();
+    }
+
+    /** Chaîne par défaut : la page de connexion (formulaire) pour tout le reste. */
+    @Bean
+    @Order(3)
     SecurityFilterChain defaultSecurityFilterChain(HttpSecurity http) throws Exception {
         http
-            .authorizeHttpRequests((authorize) -> authorize.anyRequest().authenticated())
-            .formLogin(Customizer.withDefaults());
+            .authorizeHttpRequests((authorize) -> authorize
+                // "/login" explicitement : le permitAll() de formLogin ne couvre pas /login?error ni /login?desactive.
+                .requestMatchers("/login", "/css/**", "/fonts/**", "/img/**", "/js/**", "/error").permitAll()
+                .anyRequest().authenticated())
+            // Page de connexion de bsf-auth (D-040), maquette BSF-30 : templates/login.html.
+            .formLogin((form) -> form
+                .loginPage("/login")
+                .failureHandler(new LoginFailureHandler())
+                .permitAll());
         return http.build();
+    }
+
+    /**
+     * Le mot de passe est vérifié <strong>avant</strong> l'état du compte. Par défaut, Spring Security refuse
+     * un compte désactivé avant de regarder le mot de passe : la page « Accès impossible » révélerait alors
+     * à n'importe qui qu'une adresse correspond à un compte désactivé. Ici, sans le bon mot de passe,
+     * la réponse est la même que pour une adresse inconnue (BSF-10).
+     */
+    @Bean
+    DaoAuthenticationProvider authenticationProvider(UserDetailsService userDetailsService, PasswordEncoder encoder) {
+        DaoAuthenticationProvider provider = new DaoAuthenticationProvider(userDetailsService);
+        provider.setPasswordEncoder(encoder);
+        provider.setPreAuthenticationChecks((user) -> { });
+        provider.setPostAuthenticationChecks(new AccountStatusUserDetailsChecker());
+        return provider;
     }
 
     @Bean
@@ -106,33 +179,97 @@ public class SecurityConfig {
         return PasswordEncoderFactories.createDelegatingPasswordEncoder();
     }
 
-    /** Utilisateur fictif unique. Le mot de passe vient de la configuration, jamais du code. */
-    @Bean
-    UserDetailsService userDetailsService(
-            @Value("${bsf.spike.user.password}") String password, PasswordEncoder encoder) {
-        return new InMemoryUserDetailsManager(
-            User.withUsername(SPIKE_USERNAME).password(encoder.encode(password)).roles("PORTEUR").build());
-    }
-
     /**
-     * Deux produits déclarés : le Portail et un second produit fictif (le Référentiel),
-     * tous deux clients publics (SPA) : pas de secret, PKCE obligatoire.
+     * Origines des applications web autorisées à appeler bsf-auth depuis le navigateur (CORS) : en
+     * développement, le Portail (4200) et le Passeport (4201) — D-076. Réglables par
+     * {@code BSF_CORS_ALLOWED_ORIGINS} (application.properties), notamment en production (ADR-006). Aucun cookie n'est envoyé en CORS : les appels portent
+     * le code PKCE ou le jeton d'accès, pas la session de bsf-auth.
      */
     @Bean
-    RegisteredClientRepository registeredClientRepository() {
-        return new InMemoryRegisteredClientRepository(
-            publicClient(CLIENT_ID, REDIRECT_URI),
-            publicClient(SECOND_CLIENT_ID, SECOND_REDIRECT_URI));
+    CorsConfigurationSource corsConfigurationSource(
+            @Value("${bsf.cors.allowed-origins}") List<String> origins) {
+        CorsConfiguration cors = new CorsConfiguration();
+        cors.setAllowedOrigins(origins);
+        cors.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "OPTIONS"));
+        cors.setAllowedHeaders(List.of("Authorization", "Content-Type"));
+        cors.setAllowCredentials(false);
+        cors.setMaxAge(3600L);
+        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        source.registerCorsConfiguration("/oauth2/token", cors);
+        source.registerCorsConfiguration("/.well-known/**", cors);
+        source.registerCorsConfiguration("/userinfo", cors);
+        source.registerCorsConfiguration("/api/**", cors);
+        return source;
     }
 
-    private static RegisteredClient publicClient(String clientId, String redirectUri) {
+    @Bean
+    UserDirectory userDirectory() {
+        return new InMemoryUserDirectory();
+    }
+
+    /** Mots de passe hachés. Celui, commun, des comptes fictifs vient de la configuration, jamais du code. */
+    @Bean
+    PasswordStore passwordStore(
+            UserDirectory directory, @Value("${bsf.dev.password}") String password, PasswordEncoder encoder) {
+        PasswordStore store = new PasswordStore();
+        String encoded = encoder.encode(password);
+        for (BsfUser user : directory.findAll()) {
+            store.initialize(user.id(), encoded);
+        }
+        return store;
+    }
+
+    @Bean
+    UserDetailsService userDetailsService(UserDirectory directory, PasswordStore passwords) {
+        return new BsfUserDetailsService(directory, passwords);
+    }
+
+    @Bean
+    Clock clock() {
+        return Clock.systemUTC();
+    }
+
+    @Bean
+    PasswordChangeService passwordChangeService(
+            UserDirectory directory, PasswordStore passwords, PasswordEncoder encoder, Clock clock) {
+        return new PasswordChangeService(directory, passwords, encoder, clock);
+    }
+
+    /** Le Portail et le Passeport, clients publics (applications web) : pas de secret, PKCE obligatoire. */
+    @Bean
+    RegisteredClientRepository registeredClientRepository(
+            @Value("${bsf.clients.portail.redirect-uri}") String portailRedirectUri,
+            @Value("${bsf.clients.passeport.redirect-uri}") String passeportRedirectUri,
+            @Value("${bsf.cors.allowed-origins}") List<String> corsOrigins) {
+        for (String uri : List.of(portailRedirectUri, passeportRedirectUri)) {
+            String origin = originOf(uri);
+            if (!corsOrigins.contains(origin)) {
+                LOG.warn("L'adresse de retour {} n'a pas son origine {} dans BSF_CORS_ALLOWED_ORIGINS : "
+                    + "l'application ne pourra pas joindre bsf-auth depuis le navigateur.", uri, origin);
+            }
+        }
+        return new InMemoryRegisteredClientRepository(
+            publicClient(PORTAIL_CLIENT_ID, "Portail B-School Factory", portailRedirectUri),
+            publicClient(PASSEPORT_CLIENT_ID, "Passeport digital", passeportRedirectUri));
+    }
+
+    /** Origine d'une adresse (schéma, hôte, port), telle que le navigateur l'envoie dans l'en-tête Origin. */
+    static String originOf(String uri) {
+        URI parsed = URI.create(uri);
+        return parsed.getScheme() + "://" + parsed.getHost() + (parsed.getPort() == -1 ? "" : ":" + parsed.getPort());
+    }
+
+    /** @param clientName nom affiché sur la page de connexion (« redirigé depuis le … ») */
+    private static RegisteredClient publicClient(String clientId, String clientName, String redirectUri) {
         return RegisteredClient.withId(UUID.randomUUID().toString())
             .clientId(clientId)
+            .clientName(clientName)
             .clientAuthenticationMethod(ClientAuthenticationMethod.NONE)
             .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
             .redirectUri(redirectUri)
             .scope(OidcScopes.OPENID)
             .scope(OidcScopes.PROFILE)
+            .scope(OidcScopes.EMAIL)
             .clientSettings(ClientSettings.builder()
                 .requireProofKey(true)
                 .requireAuthorizationConsent(false)
@@ -172,18 +309,8 @@ public class SecurityConfig {
         return AuthorizationServerSettings.builder().jwkSetEndpoint(JWKS_PATH).build();
     }
 
-    /** Ajoute au jeton d'accès la liste des rôles (sans le préfixe ROLE_). */
     @Bean
-    OAuth2TokenCustomizer<JwtEncodingContext> rolesClaimCustomizer() {
-        return (context) -> {
-            if (OAuth2TokenType.ACCESS_TOKEN.equals(context.getTokenType())) {
-                Set<String> roles = context.getPrincipal().getAuthorities().stream()
-                    .map(GrantedAuthority::getAuthority)
-                    .filter((authority) -> authority.startsWith("ROLE_"))
-                    .map((authority) -> authority.substring("ROLE_".length()))
-                    .collect(Collectors.toSet());
-                context.getClaims().claim("roles", roles);
-            }
-        };
+    OAuth2TokenCustomizer<JwtEncodingContext> tokenClaimsCustomizer(UserDirectory directory) {
+        return new TokenClaimsCustomizer(directory);
     }
 }

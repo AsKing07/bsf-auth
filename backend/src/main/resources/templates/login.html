@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<!--
+  Page de connexion commune aux trois produits (D-040), servie par bsf-auth.
+  Maquette : BSF-30, fichier Figma « Portail B-School Factory — Maquettes » —
+  Connexion (2036:2539), Identifiants invalides (2036:2574), Compte désactivé (2036:2611),
+  Arrivée par redirection (2059:3966).
+-->
+<html lang="fr" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title th:text="${disabled} ? 'Accès impossible — B-School Factory' : 'Connexion — B-School Factory'">Connexion — B-School Factory</title>
+  <link rel="icon" type="image/svg+xml" th:href="@{/img/logo-symbole.svg}">
+  <link rel="stylesheet" th:href="@{/css/bsf-auth.css}">
+</head>
+<body>
+<div class="page">
+  <div class="page__espace" aria-hidden="true"></div>
+
+  <header class="marque">
+    <!-- Le nom du produit reste un texte réel à côté du symbole (BSF-63). -->
+    <img th:src="@{/img/logo-symbole.svg}" src="/img/logo-symbole.svg" width="32" height="32" alt="">
+    <span>B-School Factory</span>
+  </header>
+
+  <main class="carte">
+
+    <!-- Compte désactivé, ou invité sans mot de passe : seulement après un mot de passe correct. -->
+    <th:block th:if="${disabled}">
+      <div class="entete">
+        <h1>Accès impossible</h1>
+      </div>
+      <p class="bloc bloc--neutre" role="alert">
+        Ce compte ne permet pas de se connecter. Si vous pensez qu’il s’agit d’une erreur, contactez un administrateur.
+      </p>
+      <a class="bouton bouton--secondaire" th:href="@{/login}" href="/login">Retour à la connexion</a>
+    </th:block>
+
+    <th:block th:unless="${disabled}">
+      <div class="entete">
+        <h1>Connexion</h1>
+        <p>Un seul compte pour le Portail, le Référentiel des compétences et le Passeport digital.</p>
+      </div>
+
+      <!-- Message neutre : il ne dit jamais si l'adresse existe (BSF-10). -->
+      <p class="bloc bloc--erreur" id="erreur-connexion" role="alert" th:if="${error}">
+        Adresse e-mail ou mot de passe incorrect. Vérifiez votre saisie et réessayez.
+      </p>
+
+      <p class="bloc bloc--info" th:if="${error == false and clientName != null}">
+        <strong th:text="|Vous avez été redirigé depuis le ${clientName}.|">Vous avez été redirigé depuis le Portail B-School Factory.</strong>
+        <span th:text="|Connectez-vous pour continuer. Vous serez ramené au ${clientName}.|">Connectez-vous pour continuer.</span>
+      </p>
+
+      <form class="formulaire" method="post" th:action="@{/login}" action="/login" id="formulaire-connexion" novalidate>
+        <div class="champ">
+          <label for="username">Adresse e-mail</label>
+          <input type="email" id="username" name="username" autocomplete="username" required
+                 placeholder="prenom.nom@exemple.test" autofocus
+                 th:value="${username}"
+                 th:attr="aria-describedby=${error} ? 'erreur-connexion' : null">
+        </div>
+        <div class="champ">
+          <label for="password">Mot de passe</label>
+          <input type="password" id="password" name="password" autocomplete="current-password" required
+                 placeholder="Votre mot de passe"
+                 th:attr="aria-describedby=${error} ? 'erreur-connexion' : null">
+        </div>
+        <!--
+          « Mot de passe oublié ? » : affiché comme dans la maquette, mais INACTIF tant que le parcours de
+          réinitialisation n'existe pas (BSF-21, avec l'envoi d'e-mail). Sans href : ni cliquable, ni atteint
+          au clavier. Les lecteurs d'écran entendent qu'il n'est pas encore disponible.
+        -->
+        <div class="lien-ligne">
+          <a class="lien lien--inactif" id="lien-mot-de-passe-oublie" aria-disabled="true">Mot de passe oublié ?<span
+             class="visuellement-masque"> (bientôt disponible)</span></a>
+        </div>
+        <button type="submit" class="bouton bouton--principal" id="bouton-connexion">Se connecter</button>
+      </form>
+    </th:block>
+  </main>
+
+  <div class="page__espace" aria-hidden="true"></div>
+
+  <!-- Pages du pied à créer : affichées comme texte tant qu'elles n'existent pas. -->
+  <footer class="pied">
+    <span>Aide</span>
+    <span>Accessibilité</span>
+    <span>Confidentialité</span>
+    <span>Mentions légales</span>
+  </footer>
+</div>
+<script th:src="@{/js/connexion.js}" src="/js/connexion.js" defer></script>
+</body>
+</html>
