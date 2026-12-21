@@ -1,5 +1,6 @@
 package fr.bsf.auth;
 
+import java.net.URI;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.interfaces.RSAPrivateKey;
@@ -25,6 +26,8 @@ import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
 import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.proc.SecurityContext;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -77,10 +80,16 @@ import org.springframework.security.web.util.matcher.MediaTypeRequestMatcher;
 @EnableWebSecurity
 public class SecurityConfig {
 
+    private static final Logger LOG = LoggerFactory.getLogger(SecurityConfig.class);
+
     /** Clients de développement (D-076). Les adresses de production viendront avec l'hébergement (ADR-006). */
     public static final String PORTAIL_CLIENT_ID = "portail-dev";
-    public static final String PORTAIL_REDIRECT_URI = "http://localhost:4200/callback";
     public static final String PASSEPORT_CLIENT_ID = "passeport-dev";
+    /**
+     * Adresses de retour par défaut, en développement (D-076). Réglables par {@code BSF_PORTAIL_REDIRECT_URI}
+     * et {@code BSF_PASSEPORT_REDIRECT_URI} (application.properties).
+     */
+    public static final String PORTAIL_REDIRECT_URI = "http://localhost:4200/callback";
     public static final String PASSEPORT_REDIRECT_URI = "http://localhost:4201/callback";
     public static final String JWKS_PATH = "/.well-known/jwks.json";
 
@@ -172,13 +181,13 @@ public class SecurityConfig {
 
     /**
      * Origines des applications web autorisées à appeler bsf-auth depuis le navigateur (CORS) : en
-     * développement, le Portail (4200) et le Passeport (4201) — D-076. En production : la propriété
-     * {@code bsf.cors.allowed-origins} (ADR-006). Aucun cookie n'est envoyé en CORS : les appels portent
+     * développement, le Portail (4200) et le Passeport (4201) — D-076. Réglables par
+     * {@code BSF_CORS_ALLOWED_ORIGINS} (application.properties), notamment en production (ADR-006). Aucun cookie n'est envoyé en CORS : les appels portent
      * le code PKCE ou le jeton d'accès, pas la session de bsf-auth.
      */
     @Bean
     CorsConfigurationSource corsConfigurationSource(
-            @Value("${bsf.cors.allowed-origins:http://localhost:4200,http://localhost:4201}") List<String> origins) {
+            @Value("${bsf.cors.allowed-origins}") List<String> origins) {
         CorsConfiguration cors = new CorsConfiguration();
         cors.setAllowedOrigins(origins);
         cors.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "OPTIONS"));
@@ -228,10 +237,26 @@ public class SecurityConfig {
 
     /** Le Portail et le Passeport, clients publics (applications web) : pas de secret, PKCE obligatoire. */
     @Bean
-    RegisteredClientRepository registeredClientRepository() {
+    RegisteredClientRepository registeredClientRepository(
+            @Value("${bsf.clients.portail.redirect-uri}") String portailRedirectUri,
+            @Value("${bsf.clients.passeport.redirect-uri}") String passeportRedirectUri,
+            @Value("${bsf.cors.allowed-origins}") List<String> corsOrigins) {
+        for (String uri : List.of(portailRedirectUri, passeportRedirectUri)) {
+            String origin = originOf(uri);
+            if (!corsOrigins.contains(origin)) {
+                LOG.warn("L'adresse de retour {} n'a pas son origine {} dans BSF_CORS_ALLOWED_ORIGINS : "
+                    + "l'application ne pourra pas joindre bsf-auth depuis le navigateur.", uri, origin);
+            }
+        }
         return new InMemoryRegisteredClientRepository(
-            publicClient(PORTAIL_CLIENT_ID, "Portail B-School Factory", PORTAIL_REDIRECT_URI),
-            publicClient(PASSEPORT_CLIENT_ID, "Passeport digital", PASSEPORT_REDIRECT_URI));
+            publicClient(PORTAIL_CLIENT_ID, "Portail B-School Factory", portailRedirectUri),
+            publicClient(PASSEPORT_CLIENT_ID, "Passeport digital", passeportRedirectUri));
+    }
+
+    /** Origine d'une adresse (schéma, hôte, port), telle que le navigateur l'envoie dans l'en-tête Origin. */
+    static String originOf(String uri) {
+        URI parsed = URI.create(uri);
+        return parsed.getScheme() + "://" + parsed.getHost() + (parsed.getPort() == -1 ? "" : ":" + parsed.getPort());
     }
 
     /** @param clientName nom affiché sur la page de connexion (« redirigé depuis le … ») */

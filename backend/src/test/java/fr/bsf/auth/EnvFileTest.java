@@ -52,6 +52,35 @@ class EnvFileTest {
         }
     }
 
+    @Test
+    void sansReglageLesApplicationsSontCellesDuDeveloppementLocal() throws Exception {
+        try (ConfigurableApplicationContext context = start(Map.of(), dir.resolve("absent.env"))) {
+            assertThat(context.getEnvironment().getProperty("bsf.cors.allowed-origins"))
+                .isEqualTo("http://localhost:4200,http://localhost:4201");
+            assertThat(context.getEnvironment().getProperty("bsf.clients.portail.redirect-uri"))
+                .isEqualTo("http://localhost:4200/callback");
+            assertThat(context.getEnvironment().getProperty("bsf.clients.passeport.redirect-uri"))
+                .isEqualTo("http://localhost:4201/callback");
+        }
+    }
+
+    @Test
+    void leFichierEnvReglesLesOriginesEtLesAdressesDeRetour() throws Exception {
+        Path envFile = write("""
+            BSF_CORS_ALLOWED_ORIGINS=http://localhost:4300,http://localhost:4301
+            BSF_PORTAIL_REDIRECT_URI=http://localhost:4300/callback
+            BSF_PASSEPORT_REDIRECT_URI=http://localhost:4301/callback
+            """);
+        try (ConfigurableApplicationContext context = start(Map.of(), envFile)) {
+            assertThat(context.getEnvironment().getProperty("bsf.cors.allowed-origins"))
+                .isEqualTo("http://localhost:4300,http://localhost:4301");
+            assertThat(context.getEnvironment().getProperty("bsf.clients.portail.redirect-uri"))
+                .isEqualTo("http://localhost:4300/callback");
+            assertThat(context.getEnvironment().getProperty("bsf.clients.passeport.redirect-uri"))
+                .isEqualTo("http://localhost:4301/callback");
+        }
+    }
+
     private Path write(String content) throws Exception {
         Path file = dir.resolve(".env");
         Files.writeString(file, content);

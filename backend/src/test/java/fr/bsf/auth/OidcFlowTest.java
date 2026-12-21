@@ -50,7 +50,7 @@ import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
  * <p>Le test joue le rôle du navigateur, du Portail et du Passeport : il suit les redirections à la main,
  * se connecte avec le formulaire, échange le code (PKCE) contre les jetons, puis les vérifie comme le
  * ferait un autre produit. Le serveur démarre sur un port aléatoire avec un mot de passe aléatoire :
- * rien de secret n'est versionné.
+ * rien de secret n'est versionné. Le fichier .env du poste n'est pas lu.
  */
 class OidcFlowTest {
 
@@ -71,7 +71,8 @@ class OidcFlowTest {
     @BeforeAll
     static void startServer() {
         context = new SpringApplication(BsfAuthApplication.class)
-            .run("--server.port=0", "--bsf.dev.password=" + PASSWORD);
+            // Le .env du poste est ignoré : les tests valent pour la configuration par défaut.
+            .run("--server.port=0", "--bsf.dev.password=" + PASSWORD, "--bsf.env-file=target/aucun-env-pour-les-tests");
         base = "http://127.0.0.1:" + context.getEnvironment().getProperty("local.server.port");
     }
 
