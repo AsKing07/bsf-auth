@@ -150,6 +150,8 @@ Le schéma de `bsf-auth` est écrit en **migrations Flyway** (outil retenu pour 
 | `V2__load_roles.sql` | Le catalogue des 8 rôles du contrat publié (`RoleCode`). **Aucun compte** (D-045, RG-22) |
 | `V3__create_authorization_server_tables.sql` | Les tables de Spring Authorization Server 7.1.2, **telles que livrées par le framework**, adaptées à PostgreSQL (`blob` → `text`, `timestamp` → `timestamptz`) |
 | `V4__grant_application_role.sql` | Droits du compte applicatif : **aucune suppression de compte, de rôle ou de tutorat** (RG-19) ; seules les purges de jetons et d'autorisations OAuth2 sont permises |
+| `V5__add_entities.sql` | Entités de l'entreprise, et entité **facultative** d'un compte (BSF-97) |
+| `V6__load_entities.sql` | Les cinq entités, **fictives** : le dépôt est public |
 
 **Où en est le service** : il ne lit pas encore cette base. Les migrations sont vérifiées par les tests (`AuthMigrationsTest`, sur un vrai PostgreSQL 18), mais Flyway et PostgreSQL ne sont déclarés qu'en portée `test` dans le `pom.xml`. Brancher le service sur la base (annuaire, mots de passe, premier administrateur créé au démarrage, autorisations OAuth2) le rendra dépendant d'un PostgreSQL pour démarrer : c'est pourquoi cette étape attend l'environnement Docker local (BSF-52), pour que personne, ni dans l'équipe ni au Passeport, ne se retrouve sans service.
 
