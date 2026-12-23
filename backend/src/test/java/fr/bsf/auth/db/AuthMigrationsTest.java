@@ -64,13 +64,13 @@ class AuthMigrationsTest {
     // ============================================================== schéma reconstruit depuis zéro
 
     @Test
-    void uneBaseVideRecoitLesCinqTablesDuModeleEtCellesDuServeurDAutorisation() throws SQLException {
+    void uneBaseVideRecoitLesSixTablesDuModeleEtCellesDuServeurDAutorisation() throws SQLException {
         assertThat(queryStrings("""
                 SELECT table_name FROM information_schema.tables
                  WHERE table_schema = 'public' AND table_name <> 'flyway_schema_history' ORDER BY table_name"""))
-            .containsExactly("app_user", "oauth2_authorization", "oauth2_authorization_consent",
+            .containsExactly("app_user", "entity", "oauth2_authorization", "oauth2_authorization_consent",
                 "oauth2_registered_client", "one_time_token", "role", "tutorship", "user_role");
-        assertThat(db.flyway().info().current().getVersion()).isEqualTo(MigrationVersion.fromVersion("4"));
+        assertThat(db.flyway().info().current().getVersion()).isEqualTo(MigrationVersion.fromVersion("6"));
     }
 
     @Test
@@ -91,7 +91,7 @@ class AuthMigrationsTest {
     @Test
     void uneBaseMigreeEnUneFoisEstIdentiqueAUneBaseMigreePasAPas() throws SQLException {
         try (TestPostgres.Database stepByStep = TestPostgres.newDatabase()) {
-            for (String version : List.of("1", "2", "3", "4")) {
+            for (String version : List.of("1", "2", "3", "4", "5", "6")) {
                 stepByStep.flywayUpTo(version).migrate();
             }
             List<String> reference = SchemaFingerprint.of(db);
@@ -172,6 +172,49 @@ class AuthMigrationsTest {
             assertThatCode(() -> exec(
                 "UPDATE app_user SET status = 'DESACTIVE', deactivated_at = now(), deactivated_by = ? WHERE id = ?",
                 user("ACTIF", FAKE_HASH), user)).doesNotThrowAnyException();
+        }
+    }
+
+    @Nested
+    class Entites {
+
+        @Test
+        void d100LEntiteDUnCompteEstFacultative() throws SQLException {
+            UUID user = user("ACTIF", FAKE_HASH);
+            assertThat(queryString("SELECT entity_code FROM app_user WHERE id = ?", user)).isNull();
+            assertThatCode(() -> exec("UPDATE app_user SET entity_code = 'DIGITAL' WHERE id = ?", user))
+                .doesNotThrowAnyException();
+        }
+
+        @Test
+        void d100UneEntiteAbsenteDeLaListeEstRefusee() throws SQLException {
+            UUID user = user("ACTIF", FAKE_HASH);
+            assertRejected(FOREIGN_KEY_VIOLATION, () -> exec(
+                "UPDATE app_user SET entity_code = 'INCONNUE' WHERE id = ?", user));
+        }
+
+        @Test
+        void laListeContientDesEntitesToutesActives() throws SQLException {
+            assertThat(queryStrings("SELECT code FROM entity WHERE active ORDER BY code")).containsExactly(
+                "DIGITAL", "DONNEES", "RELATION_CLIENT", "RESSOURCES_HUMAINES", "RISQUES");
+            assertThat(queryString("SELECT count(*) FROM entity WHERE NOT active")).isEqualTo("0");
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"digital", "Direction du digital", "1DIGITAL", "RELATION-CLIENT", ""})
+        void unCodeDEntiteMalFormeEstRefuse(String code) {
+            assertRejected(CHECK_VIOLATION, () -> exec("INSERT INTO entity (code, label) VALUES (?, 'Fictive')", code));
+        }
+
+        @Test
+        void leServiceLitLaListeSansPouvoirLaModifier() throws SQLException {
+            try (Connection app = db.asApplication()) {
+                exec(app, "SELECT code, label, active FROM entity");
+                assertRejected(INSUFFICIENT_PRIVILEGE, () -> exec(app,
+                    "INSERT INTO entity (code, label) VALUES ('INTRUSE', 'Intruse')"));
+                assertRejected(INSUFFICIENT_PRIVILEGE, () -> exec(app, "UPDATE entity SET active = false"));
+                assertRejected(INSUFFICIENT_PRIVILEGE, () -> exec(app, "DELETE FROM entity"));
+            }
         }
     }
 
