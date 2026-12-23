@@ -124,7 +124,7 @@ Servie par `bsf-auth` sur `/login` (D-040), d'après la maquette **BSF-30** du f
 | Limite | Conséquence |
 |---|---|
 | Clé de signature **régénérée à chaque démarrage** | Tout redémarrage invalide les jetons émis. Il faut une clé persistante hors dépôt, avec rotation par `kid` |
-| Comptes (fictifs), mots de passe, clients et autorisations **en mémoire** | Rien n'est persisté. Base PostgreSQL et migrations à faire ([BSF-53](https://bschool.atlassian.net/browse/BSF-53)) |
+| Comptes (fictifs), mots de passe, clients et autorisations **en mémoire** | Rien n'est persisté. Les **migrations de la base sont écrites et testées** ([BSF-53](https://bschool.atlassian.net/browse/BSF-53), voir [Base de données](#base-de-données)) ; le service n'y est **pas encore branché**, ce qui attend l'environnement Docker (BSF-52) |
 | « Mot de passe oublié ? » **affiché mais inactif** | Le parcours de réinitialisation arrivera d'un bloc, envoi d'e-mail compris ([BSF-21](https://bschool.atlassian.net/browse/BSF-21)) ; les liens du pied de page sont du texte tant que leurs pages n'existent pas |
 | **HTTP**, pas HTTPS | Valable en local seulement. Hors local : ADR-006 |
 | Pas de **jetons de rafraîchissement**, pas de **déconnexion** | À décider dans ADR-003 ([BSF-54](https://bschool.atlassian.net/browse/BSF-54)) |
@@ -139,6 +139,21 @@ Ce dépôt est **public** (décision D-038 : la protection de la branche princip
 - Aucun secret dans les journaux d'intégration continue.
 - Les données de développement, de test et de démonstration sont **fictives**. Aucun nom réel de personne, aucune donnée d'entreprise.
 - `main` est protégée : pull request obligatoire, une approbation, aucune poussée directe (D-036).
+
+## Base de données
+
+Le schéma de `bsf-auth` est écrit en **migrations Flyway** (outil retenu pour les deux dépôts : justification dans le README de `bsf-portail`), dans [`backend/src/main/resources/db/migration`](backend/src/main/resources/db/migration) :
+
+| Migration | Contenu |
+|---|---|
+| `V1__create_auth_schema.sql` | `app_user`, `user_role`, `one_time_token`, `tutorship` : états du compte, adresse unique sans tenir compte de la casse, un rôle en vigueur une fois, un jeton valable par parcours, **un seul tuteur actif par alternant** (D-071) |
+| `V2__load_roles.sql` | Le catalogue des 8 rôles du contrat publié (`RoleCode`). **Aucun compte** (D-045, RG-22) |
+| `V3__create_authorization_server_tables.sql` | Les tables de Spring Authorization Server 7.1.2, **telles que livrées par le framework**, adaptées à PostgreSQL (`blob` → `text`, `timestamp` → `timestamptz`) |
+| `V4__grant_application_role.sql` | Droits du compte applicatif : **aucune suppression de compte, de rôle ou de tutorat** (RG-19) ; seules les purges de jetons et d'autorisations OAuth2 sont permises |
+
+**Où en est le service** : il ne lit pas encore cette base. Les migrations sont vérifiées par les tests (`AuthMigrationsTest`, sur un vrai PostgreSQL 18), mais Flyway et PostgreSQL ne sont déclarés qu'en portée `test` dans le `pom.xml`. Brancher le service sur la base (annuaire, mots de passe, premier administrateur créé au démarrage, autorisations OAuth2) le rendra dépendant d'un PostgreSQL pour démarrer : c'est pourquoi cette étape attend l'environnement Docker local (BSF-52), pour que personne, ni dans l'équipe ni au Passeport, ne se retrouve sans service.
+
+Comme pour le Portail : une migration fusionnée ne se modifie jamais, et aucun compte ni aucune donnée réelle n'entre dans une migration. Les tests demandent Docker (Testcontainers), ou un serveur PostgreSQL 18 désigné par `BSF_TEST_POSTGRES_URL` (voir le README de `bsf-portail`).
 
 ## Contribuer
 

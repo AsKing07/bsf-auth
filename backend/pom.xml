@@ -55,6 +55,25 @@
       <artifactId>assertj-core</artifactId>
       <scope>test</scope>
     </dependency>
+
+    <!-- BSF-53 : les migrations de src/main/resources/db/migration sont vérifiées par les tests, avec Flyway, sur un
+         vrai PostgreSQL 18 (Testcontainers, ADR-002). Portée « test » seulement : le service reste en mémoire tant
+         qu'il n'est pas branché sur la base, ce qui attend l'environnement local Docker (BSF-52). -->
+    <dependency>
+      <groupId>org.flywaydb</groupId>
+      <artifactId>flyway-database-postgresql</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.postgresql</groupId>
+      <artifactId>postgresql</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.testcontainers</groupId>
+      <artifactId>testcontainers-postgresql</artifactId>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
 
   <build>
