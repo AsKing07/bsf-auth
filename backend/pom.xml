@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  SPIKE BSF-9 (SPK-01) — validation de la faisabilité du flux OIDC.
-  Les versions ci-dessous sont celles du spike ; elles ne préjugent pas d'ADR-002 (BSF-44).
+  bsf-auth, service d'authentification partagé des trois produits. Issu du spike BSF-9 (SPK-01).
+  Stack : ADR-002 (D-050) — Spring Boot 4.1.x, Java 25, PostgreSQL 18, Maven.
 -->
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -17,11 +17,11 @@
 
   <groupId>fr.bsf</groupId>
   <artifactId>bsf-auth</artifactId>
-  <version>0.0.1-SPIKE</version>
-  <name>bsf-auth (spike BSF-9)</name>
+  <version>0.1.0-SNAPSHOT</version>
+  <name>bsf-auth</name>
 
   <properties>
-    <java.version>17</java.version>
+    <java.version>25</java.version>
   </properties>
 
   <dependencies>

@@ -45,11 +45,11 @@ Le **contrat OpenAPI** de ce service sera publié dans [`bsf-contracts`](https:/
 
 ## Lancer le prototype
 
-Prérequis : JDK 17 ou plus. Maven n'a pas à être installé : le **Maven Wrapper** (`mvnw`, `mvnw.cmd`) télécharge Maven 3.9.11 au premier lancement.
+Prérequis : **JDK 25** (ADR-002), et Docker allumé pour les tests des migrations (voir [Base de données](#base-de-données)). Si Maven répond `release version 25 not supported`, `JAVA_HOME` désigne un JDK plus ancien : `./mvnw -version` montre lequel. Maven n'a pas à être installé : le **Maven Wrapper** (`mvnw`, `mvnw.cmd`) télécharge Maven 3.9.11 au premier lancement.
 
 ```bash
 cd backend
-./mvnw clean test                               # 40 tests attendus, 0 échec (Windows : mvnw.cmd)
+./mvnw clean test                               # 73 tests attendus, 0 échec (Windows : mvnw.cmd)
 ```
 
 Pour le démarrer et voir la page de connexion dans un navigateur, le plus simple : copier `.env.example` en `.env` **à la racine du dépôt**, y renseigner `BSF_DEV_PASSWORD`, puis :
