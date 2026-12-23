@@ -41,6 +41,7 @@ Le **contrat OpenAPI** de ce service sera publié dans [`bsf-contracts`](https:/
 |---|---|
 | `backend/` | Service Spring Boot. Prototype issu du spike BSF-9, aligné sur le contrat BSF-11 |
 | `docs/` | Documentation technique, décisions d'architecture (ADR) |
+| `compose.yaml`, `docker/` | Environnement local : PostgreSQL et collecteur de mails (BSF-52) |
 | `.github/` | Modèle de pull request |
 
 ## Lancer le prototype
@@ -124,7 +125,7 @@ Servie par `bsf-auth` sur `/login` (D-040), d'après la maquette **BSF-30** du f
 | Limite | Conséquence |
 |---|---|
 | Clé de signature **régénérée à chaque démarrage** | Tout redémarrage invalide les jetons émis. Il faut une clé persistante hors dépôt, avec rotation par `kid` |
-| Comptes (fictifs), mots de passe, clients et autorisations **en mémoire** | Rien n'est persisté. Les **migrations de la base sont écrites et testées** ([BSF-53](https://bschool.atlassian.net/browse/BSF-53), voir [Base de données](#base-de-données)) ; le service n'y est **pas encore branché**, ce qui attend l'environnement Docker (BSF-52) |
+| Comptes (fictifs), mots de passe, clients et autorisations **en mémoire** | Rien n'est persisté. Les **migrations de la base sont écrites et testées** ([BSF-53](https://bschool.atlassian.net/browse/BSF-53), voir [Base de données](#base-de-données)) ; le service n'y est **pas encore branché**, c'est la suite de BSF-53, maintenant que l'[environnement local](#environnement-local) existe |
 | « Mot de passe oublié ? » **affiché mais inactif** | Le parcours de réinitialisation arrivera d'un bloc, envoi d'e-mail compris ([BSF-21](https://bschool.atlassian.net/browse/BSF-21)) ; les liens du pied de page sont du texte tant que leurs pages n'existent pas |
 | **HTTP**, pas HTTPS | Valable en local seulement. Hors local : ADR-006 |
 | Pas de **jetons de rafraîchissement**, pas de **déconnexion** | À décider dans ADR-003 ([BSF-54](https://bschool.atlassian.net/browse/BSF-54)) |
@@ -140,6 +141,50 @@ Ce dépôt est **public** (décision D-038 : la protection de la branche princip
 - Les données de développement, de test et de démonstration sont **fictives**. Aucun nom réel de personne, aucune donnée d'entreprise.
 - `main` est protégée : pull request obligatoire, une approbation, aucune poussée directe (D-036).
 
+## Environnement local
+
+`compose.yaml` démarre PostgreSQL et un collecteur de mails, dans les versions du projet. Seul prérequis : **Docker**.
+
+1. Copier `.env.example` en `.env` à la racine du dépôt (`cp .env.example .env`, ou `Copy-Item .env.example .env` sous PowerShell).
+2. Y renseigner `DB_PASSWORD` et `DB_MIGRATION_PASSWORD` : deux mots de passe au choix, **lettres et chiffres uniquement**.
+3. Démarrer :
+
+```bash
+docker compose up -d --wait     # rend la main quand la base est vraiment prête
+```
+
+| Service | Adresse sur le poste | Contenu |
+|---|---|---|
+| PostgreSQL 18.6 | `localhost:5433` | Base `bsf_auth`, avec ses deux comptes, sans aucune table : c'est Flyway qui les crée |
+| Mailpit | <http://localhost:8025> | Tous les mails de développement. Il les garde et **n'envoie rien** : aucun ne peut atteindre une vraie boîte |
+
+Rien n'est joignable depuis le réseau : les ports sont publiés sur `127.0.0.1` seulement. Chaque dépôt a son propre environnement et son port (`bsf-auth` : 5433, `bsf-portail` : 5434), différents du 5432 habituel : ils tournent côte à côte, même avec un PostgreSQL déjà installé sur le poste.
+
+| Besoin | Commande |
+|---|---|
+| Voir l'état | `docker compose ps` |
+| Lire les journaux de la base | `docker compose logs db` |
+| Ouvrir une console SQL | `docker compose exec db psql -U postgres bsf_auth` |
+| Arrêter, **en gardant les données** | `docker compose down` |
+| ⚠️ Tout remettre à zéro, **données effacées** | `docker compose down -v`, puis `docker compose up -d --wait` |
+
+**À savoir** : la base et ses comptes ne sont créés qu'au **tout premier** démarrage. Changer ensuite un nom ou un mot de passe dans `.env` n'a aucun effet sur une base existante : il faut une remise à zéro. Même chose si ce premier démarrage a échoué.
+
+Vérifier le collecteur : envoyer un mail fictif, puis le lire sur <http://localhost:8025>.
+
+```powershell
+# PowerShell
+$mail = '{"From":{"Email":"bsf@exemple.test"},"To":[{"Email":"alice.martin@exemple.test"}],"Subject":"Essai","Text":"Bonjour"}'
+Invoke-RestMethod -Method Post -Uri http://localhost:8025/api/v1/send -ContentType application/json -Body $mail
+```
+
+```bash
+# bash
+curl -H 'Content-Type: application/json' http://localhost:8025/api/v1/send -d '{"From":{"Email":"bsf@exemple.test"},"To":[{"Email":"alice.martin@exemple.test"}],"Subject":"Essai","Text":"Bonjour"}'
+```
+
+> `bsf-auth` n'utilise encore **ni cette base, ni ce collecteur** : il garde ses comptes en mémoire et n'envoie pas de mail. Cet environnement prépare son branchement (BSF-53, puis BSF-20 et BSF-21). Pour essayer la page de connexion aujourd'hui, Docker n'est pas nécessaire.
+
 ## Base de données
 
 Le schéma de `bsf-auth` est écrit en **migrations Flyway** (outil retenu pour les deux dépôts : justification dans le README de `bsf-portail`), dans [`backend/src/main/resources/db/migration`](backend/src/main/resources/db/migration) :
@@ -151,7 +196,7 @@ Le schéma de `bsf-auth` est écrit en **migrations Flyway** (outil retenu pour 
 | `V3__create_authorization_server_tables.sql` | Les tables de Spring Authorization Server 7.1.2, **telles que livrées par le framework**, adaptées à PostgreSQL (`blob` → `text`, `timestamp` → `timestamptz`) |
 | `V4__grant_application_role.sql` | Droits du compte applicatif : **aucune suppression de compte, de rôle ou de tutorat** (RG-19) ; seules les purges de jetons et d'autorisations OAuth2 sont permises |
 
-**Où en est le service** : il ne lit pas encore cette base. Les migrations sont vérifiées par les tests (`AuthMigrationsTest`, sur un vrai PostgreSQL 18), mais Flyway et PostgreSQL ne sont déclarés qu'en portée `test` dans le `pom.xml`. Brancher le service sur la base (annuaire, mots de passe, premier administrateur créé au démarrage, autorisations OAuth2) le rendra dépendant d'un PostgreSQL pour démarrer : c'est pourquoi cette étape attend l'environnement Docker local (BSF-52), pour que personne, ni dans l'équipe ni au Passeport, ne se retrouve sans service.
+**Où en est le service** : il ne lit pas encore cette base. Les migrations sont vérifiées par les tests (`AuthMigrationsTest`, sur un vrai PostgreSQL 18), mais Flyway et PostgreSQL ne sont déclarés qu'en portée `test` dans le `pom.xml`. Brancher le service sur la base (annuaire, mots de passe, premier administrateur créé au démarrage, autorisations OAuth2) le rendra dépendant d'un PostgreSQL pour démarrer : c'est pourquoi l'[environnement local](#environnement-local) (BSF-52) est venu d'abord, pour que personne, ni dans l'équipe ni au Passeport, ne se retrouve sans service.
 
 Comme pour le Portail : une migration fusionnée ne se modifie jamais, et aucun compte ni aucune donnée réelle n'entre dans une migration. Les tests demandent Docker (Testcontainers), ou un serveur PostgreSQL 18 désigné par `BSF_TEST_POSTGRES_URL` (voir le README de `bsf-portail`).
 

@@ -1,0 +1,45 @@
+# Environnement local de développement de bsf-auth (BSF-52) : PostgreSQL et collecteur de mails.
+# Démarrage : docker compose up -d --wait — mode d'emploi dans le README, section « Environnement local ».
+#
+# Les identifiants viennent du fichier .env (jamais versionné, modèle : .env.example). Tous les ports sont publiés
+# sur 127.0.0.1 seulement : rien n'est joignable depuis le réseau. Ce fichier ne sert PAS au déploiement (ADR-006).
+
+name: bsf-auth
+
+services:
+  db:
+    # Même image que les tests (Testcontainers) : changer la version ici ET dans TestPostgres.IMAGE.
+    image: postgres:18.6
+    environment:
+      # Superutilisateur « postgres » du conteneur : maintenance seulement, jamais utilisé par le service.
+      POSTGRES_PASSWORD: ${DB_MIGRATION_PASSWORD:?à renseigner dans le fichier .env}
+      # Lus par docker/db/init/01-create-accounts.sh.
+      DB_NAME: bsf_auth
+      DB_USER: ${DB_USER:?à renseigner dans le fichier .env}
+      DB_PASSWORD: ${DB_PASSWORD:?à renseigner dans le fichier .env}
+      DB_MIGRATION_USER: ${DB_MIGRATION_USER:?à renseigner dans le fichier .env}
+      DB_MIGRATION_PASSWORD: ${DB_MIGRATION_PASSWORD:?à renseigner dans le fichier .env}
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      # Depuis PostgreSQL 18, l'image attend le volume ici, et non plus dans /var/lib/postgresql/data.
+      - db-data:/var/lib/postgresql
+      - ./docker/db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # « Prêt » veut dire : le compte applicatif existe et se connecte à la bonne base, pas seulement que le serveur
+      # répond. $$ : variable du conteneur, pas de Compose.
+      test: ["CMD-SHELL", "psql -h 127.0.0.1 -U \"$$DB_USER\" -d \"$$DB_NAME\" -c 'SELECT 1' > /dev/null"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+
+  mail:
+    # Collecteur de mails : il garde tout ce qu'il reçoit et n'envoie rien. Aucun relais n'est configuré, donc aucun
+    # mail ne peut atteindre une vraie boîte. Lecture et API d'envoi : http://localhost:8025
+    image: axllent/mailpit:v1.35.1
+    ports:
+      - "127.0.0.1:8025:8025"
+
+volumes:
+  db-data:
