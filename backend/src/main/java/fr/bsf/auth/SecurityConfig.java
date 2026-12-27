@@ -13,9 +13,8 @@ import fr.bsf.auth.account.PasswordChangeService;
 import fr.bsf.auth.api.ApiSecurityErrors;
 import fr.bsf.auth.api.IssuedAfterPasswordChangeValidator;
 import fr.bsf.auth.login.LoginFailureHandler;
-import fr.bsf.auth.user.BsfUser;
 import fr.bsf.auth.user.BsfUserDetailsService;
-import fr.bsf.auth.user.InMemoryUserDirectory;
+import fr.bsf.auth.user.JdbcUserDirectory;
 import fr.bsf.auth.user.PasswordStore;
 import fr.bsf.auth.user.UserDirectory;
 
@@ -33,6 +32,9 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcOperations;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -49,6 +51,8 @@ import org.springframework.security.oauth2.core.oidc.OidcScopes;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.oauth2.server.authorization.JdbcOAuth2AuthorizationService;
+import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
 import org.springframework.security.oauth2.server.authorization.client.InMemoryRegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
@@ -71,13 +75,14 @@ import org.springframework.security.web.util.matcher.MediaTypeRequestMatcher;
  *   <li>clients publics + PKCE obligatoire, un client par produit, une adresse de retour par client (D-076) ;</li>
  *   <li>JWKS sur {@code /.well-known/jwks.json} (défaut du framework : {@code /oauth2/jwks}) ;</li>
  *   <li>jetons : {@code sub} = UUID, {@code email}, {@code roles} — voir {@link TokenClaimsCustomizer} ;</li>
- *   <li>aucun mot de passe en dur : celui des comptes de développement est injecté à l'exécution.</li>
+ *   <li>comptes, mots de passe et autorisations dans PostgreSQL (BSF-53) ; clients dans le code (D-076).</li>
  * </ul>
  *
- * <p>Encore en mémoire (comptes, clients, autorisations, clé de signature) : base en BSF-53, clé en ADR-003.
+ * <p>Encore en mémoire : la clé de signature et la session de connexion (ADR-003).
  */
 @Configuration
 @EnableWebSecurity
+@EnableScheduling
 public class SecurityConfig {
 
     private static final Logger LOG = LoggerFactory.getLogger(SecurityConfig.class);
@@ -203,20 +208,28 @@ public class SecurityConfig {
     }
 
     @Bean
-    UserDirectory userDirectory() {
-        return new InMemoryUserDirectory();
+    UserDirectory userDirectory(JdbcClient jdbc) {
+        return new JdbcUserDirectory(jdbc);
     }
 
-    /** Mots de passe hachés. Celui, commun, des comptes fictifs vient de la configuration, jamais du code. */
+    /** Mots de passe hachés, dans la base. */
     @Bean
-    PasswordStore passwordStore(
-            UserDirectory directory, @Value("${bsf.dev.password}") String password, PasswordEncoder encoder) {
-        PasswordStore store = new PasswordStore();
-        String encoded = encoder.encode(password);
-        for (BsfUser user : directory.findAll()) {
-            store.initialize(user.id(), encoded);
-        }
-        return store;
+    PasswordStore passwordStore(JdbcClient jdbc) {
+        return new PasswordStore(jdbc);
+    }
+
+    /**
+     * Codes et jetons émis, dans la base : un code reste échangeable après un redémarrage, et un code déjà
+     * utilisé reste refusé. Pas de service de consentement : aucun client n'en demande.
+     */
+    @Bean
+    OAuth2AuthorizationService authorizationService(JdbcOperations jdbc, RegisteredClientRepository clients) {
+        return new JdbcOAuth2AuthorizationService(jdbc, clients);
+    }
+
+    @Bean
+    ExpiredAuthorizationsPurge expiredAuthorizationsPurge(JdbcClient jdbc) {
+        return new ExpiredAuthorizationsPurge(jdbc);
     }
 
     @Bean
@@ -261,7 +274,8 @@ public class SecurityConfig {
 
     /** @param clientName nom affiché sur la page de connexion (« redirigé depuis le … ») */
     private static RegisteredClient publicClient(String clientId, String clientName, String redirectUri) {
-        return RegisteredClient.withId(UUID.randomUUID().toString())
+        // Identifiant stable : les autorisations en base y font référence, il doit survivre à un redémarrage.
+        return RegisteredClient.withId(clientId)
             .clientId(clientId)
             .clientName(clientName)
             .clientAuthenticationMethod(ClientAuthenticationMethod.NONE)

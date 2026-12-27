@@ -1,0 +1,3 @@
+org.springframework.boot.diagnostics.FailureAnalyzer=\
+fr.bsf.auth.startup.StartupRefusedAnalyzer,\
+fr.bsf.auth.startup.DatabaseUnreachableAnalyzer

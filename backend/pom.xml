@@ -43,6 +43,26 @@
       <artifactId>spring-security-oauth2-jose</artifactId>
     </dependency>
 
+    <!-- Base PostgreSQL 18 (BSF-53) : SQL direct avec JdbcClient, sans JPA (D-103) ; Flyway applique les migrations
+         au démarrage, avec son propre compte. -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-jdbc</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-flyway</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.flywaydb</groupId>
+      <artifactId>flyway-database-postgresql</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.postgresql</groupId>
+      <artifactId>postgresql</artifactId>
+      <scope>runtime</scope>
+    </dependency>
+
     <!-- Tests : volontairement sans spring-boot-starter-test, pour ne pas dépendre des
          déplacements de packages de Spring Boot 4. Le test démarre l'application lui-même. -->
     <dependency>
@@ -56,19 +76,7 @@
       <scope>test</scope>
     </dependency>
 
-    <!-- BSF-53 : les migrations de src/main/resources/db/migration sont vérifiées par les tests, avec Flyway, sur un
-         vrai PostgreSQL 18 (Testcontainers, ADR-002). Portée « test » seulement : le service reste en mémoire tant
-         qu'il n'est pas branché sur la base, ce qui attend l'environnement local Docker (BSF-52). -->
-    <dependency>
-      <groupId>org.flywaydb</groupId>
-      <artifactId>flyway-database-postgresql</artifactId>
-      <scope>test</scope>
-    </dependency>
-    <dependency>
-      <groupId>org.postgresql</groupId>
-      <artifactId>postgresql</artifactId>
-      <scope>test</scope>
-    </dependency>
+    <!-- Un vrai PostgreSQL 18 pour les tests, jamais une base simulée (ADR-002). -->
     <dependency>
       <groupId>org.testcontainers</groupId>
       <artifactId>testcontainers-postgresql</artifactId>

@@ -5,8 +5,9 @@ import static fr.bsf.auth.SecurityConfig.PASSEPORT_CLIENT_ID;
 import static fr.bsf.auth.SecurityConfig.PASSEPORT_REDIRECT_URI;
 import static fr.bsf.auth.SecurityConfig.PORTAIL_CLIENT_ID;
 import static fr.bsf.auth.SecurityConfig.PORTAIL_REDIRECT_URI;
-import static fr.bsf.auth.user.InMemoryUserDirectory.ALICE;
-import static fr.bsf.auth.user.InMemoryUserDirectory.FANNY;
+import static fr.bsf.auth.startup.DevAccounts.ALICE;
+import static fr.bsf.auth.startup.DevAccounts.DAVID;
+import static fr.bsf.auth.startup.DevAccounts.FANNY;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -30,12 +31,15 @@ import java.util.regex.Pattern;
 
 import com.nimbusds.jose.jwk.JWKSet;
 
+import fr.bsf.auth.db.TestPostgres;
+
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtException;
@@ -50,7 +54,7 @@ import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
  * <p>Le test joue le rôle du navigateur, du Portail et du Passeport : il suit les redirections à la main,
  * se connecte avec le formulaire, échange le code (PKCE) contre les jetons, puis les vérifie comme le
  * ferait un autre produit. Le serveur démarre sur un port aléatoire avec un mot de passe aléatoire :
- * rien de secret n'est versionné. Le fichier .env du poste n'est pas lu.
+ * rien de secret n'est versionné. Il utilise une base PostgreSQL neuve, et ni le .env ni la base du poste.
  */
 class OidcFlowTest {
 
@@ -65,21 +69,25 @@ class OidcFlowTest {
     private static final String PASSWORD = UUID.randomUUID().toString();
     private static final Pattern CSRF = Pattern.compile("<input[^>]*name=\"_csrf\"[^>]*value=\"([^\"]+)\"");
 
+    private static TestPostgres.Database db;
     private static ConfigurableApplicationContext context;
     private static String base;
 
     @BeforeAll
-    static void startServer() {
+    static void startServer() throws Exception {
+        db = TestPostgres.newDatabase();
         context = new SpringApplication(BsfAuthApplication.class)
-            // Le .env du poste est ignoré : les tests valent pour la configuration par défaut.
-            .run("--server.port=0", "--bsf.dev.password=" + PASSWORD, "--bsf.env-file=target/aucun-env-pour-les-tests");
+            .run(db.applicationArguments("--bsf.dev.password=" + PASSWORD));
         base = "http://127.0.0.1:" + context.getEnvironment().getProperty("local.server.port");
     }
 
     @AfterAll
-    static void stopServer() {
+    static void stopServer() throws Exception {
         if (context != null) {
             context.close();
+        }
+        if (db != null) {
+            db.close();
         }
     }
 
@@ -477,6 +485,70 @@ class OidcFlowTest {
     void laDecouverteAnnonceLeBonEndpointJwks() throws Exception {
         String discovery = get(newBrowser(), base + "/.well-known/openid-configuration").body();
         assertThat(discovery).contains("\"jwks_uri\":\"" + base + JWKS_PATH + "\"");
+    }
+
+    // ------------------------------------------------------------------ ce qui vit dans la base (BSF-53)
+
+    @Test
+    void lAutorisationEnBaseDesigneLeCompteParSonUuidEtSansMotDePasse() throws Exception {
+        tokensFor(ALICE_EMAIL, PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI);
+        JdbcClient jdbc = context.getBean(JdbcClient.class);
+        assertThat(jdbc.sql("SELECT DISTINCT registered_client_id FROM oauth2_authorization").query(String.class).list())
+            .isSubsetOf(PORTAIL_CLIENT_ID, PASSEPORT_CLIENT_ID);
+        assertThat(jdbc.sql("SELECT count(*) FROM oauth2_authorization WHERE principal_name = :alice")
+            .param("alice", ALICE.toString()).query(Long.class).single()).isPositive();
+        String hash = jdbc.sql("SELECT password_hash FROM app_user WHERE id = :alice")
+            .param("alice", ALICE).query(String.class).single();
+        assertThat(jdbc.sql("SELECT attributes FROM oauth2_authorization").query(String.class).list())
+            .isNotEmpty()
+            .noneMatch((attributes) -> attributes.contains(hash) || attributes.contains("{bcrypt}")
+                || attributes.contains(PASSWORD));
+    }
+
+    @Test
+    void unCodeEmisAvantUnRedemarrageResteEchangeableUneSeuleFois() throws Exception {
+        Pkce pkce = Pkce.generate();
+        String code = queryParam(authorizeAndLogin(newBrowser(), authorizeUrl(pkce.challenge(), "s")), "code");
+        // Un second service sur la même base : c'est ce que voit un code émis juste avant un redémarrage.
+        try (ConfigurableApplicationContext restarted = new SpringApplication(BsfAuthApplication.class)
+                .run(db.applicationArguments("--bsf.dev.password=" + PASSWORD))) {
+            String url = "http://127.0.0.1:" + restarted.getEnvironment().getProperty("local.server.port") + "/oauth2/token";
+            String form = "grant_type=authorization_code&code=" + enc(code) + "&redirect_uri="
+                + enc(PORTAIL_REDIRECT_URI) + "&client_id=" + PORTAIL_CLIENT_ID + "&code_verifier=" + enc(pkce.verifier());
+            HttpResponse<String> tokens = post(newBrowser(), url, form);
+            assertThat(tokens.statusCode()).as(tokens.body()).isEqualTo(200);
+        }
+        assertThat(exchange(code, pkce.verifier()).statusCode()).as("déjà échangé auprès de l'autre").isEqualTo(400);
+    }
+
+    @Test
+    void unCompteDesactiveApresSaConnexionNObtientPlusDeJeton() throws Exception {
+        HttpClient browser = newBrowser();
+        authorizeAndLogin(browser, authorizeUrl(Pkce.generate().challenge(), "s"), "david.leroy@exemple.test");
+        JdbcClient jdbc = context.getBean(JdbcClient.class);
+        jdbc.sql("UPDATE app_user SET status = 'DESACTIVE', deactivated_at = now() WHERE id = :id").param("id", DAVID).update();
+
+        // Sa session est encore ouverte : il reçoit un code, mais l'échange est refusé.
+        Pkce pkce = Pkce.generate();
+        String code = queryParam(location(get(browser, authorizeUrl(pkce.challenge(), "s"))), "code");
+        HttpResponse<String> response = exchange(code, pkce.verifier());
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(response.body()).contains("invalid_grant").doesNotContain("access_token");
+    }
+
+    @Test
+    void leJetonEnBaseEstReluParUserinfo() throws Exception {
+        String token = tokensFor(ALICE_EMAIL, PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI).access();
+        HttpResponse<String> response = newBrowser().send(HttpRequest.newBuilder(URI.create(base + "/userinfo"))
+            .header("Authorization", "Bearer " + token).GET().build(), HttpResponse.BodyHandlers.ofString());
+        assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+        assertThat(response.body()).contains("\"sub\":\"" + ALICE + "\"").doesNotContain("password");
+    }
+
+    @Test
+    void lAdresseDeConnexionIgnoreLaCasse() throws Exception {
+        assertThat(decodeViaJwks(tokensFor("Alice.MARTIN@Exemple.Test", PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI).access())
+            .getSubject()).isEqualTo(ALICE.toString());
     }
 
     // ------------------------------------------------------------------ outils : le « navigateur »

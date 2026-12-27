@@ -2,7 +2,7 @@
 
 Service d'authentification partagé entre les trois produits du programme B-School Factory : Portail, Référentiel de compétences et Passeport Digital. Il porte les **comptes**, les **rôles** et l'émission des **jetons**.
 
-> **État : prototype aligné sur le contrat.** Le spike [BSF-9](https://bschool.atlassian.net/browse/BSF-9) a démontré le flux OpenID Connect le 02/11/2026 (D-019 validée). Depuis le 15/12 ([BSF-10](https://bschool.atlassian.net/browse/BSF-10)), les jetons ont la forme fixée par le contrat de [BSF-11](https://bschool.atlassian.net/browse/BSF-11) (40 tests automatisés). Ce n'est **pas encore le service** : voir [« Ce que le prototype ne fait pas »](#ce-que-le-prototype-ne-fait-pas) avant de construire dessus.
+> **État : connexion et comptes en base.** Les jetons ont la forme fixée par le [contrat publié](https://github.com/AsKing07/bsf-contracts/blob/main/auth/openapi.yaml) ([BSF-11](https://bschool.atlassian.net/browse/BSF-11)), et les comptes, mots de passe et autorisations vivent dans PostgreSQL ([BSF-53](https://bschool.atlassian.net/browse/BSF-53)). Il manque encore l'annuaire et l'administration des comptes : voir [« Ce que le service ne fait pas encore »](#ce-que-le-service-ne-fait-pas-encore).
 
 ## Ce que le service fournit
 
@@ -33,41 +33,56 @@ Quatre règles à connaître avant d'implémenter votre validation (décisions d
 3. **La seule façon de se connecter est le flux OIDC** (code d'autorisation + PKCE, redirection vers la page de `bsf-auth`). Il n'existe pas d'endpoint qui reçoive un mot de passe en JSON (D-044). L'autorisation doit être lancée par une **navigation** du navigateur, jamais par un appel AJAX.
 4. **Le claim `sub` est l'UUID v4 de l'utilisateur**, jamais réaffecté : c'est la clé à stocker pour rattacher vos données à une personne. Les jetons portent aussi `email`.
 
-Le **contrat OpenAPI** de ce service sera publié dans [`bsf-contracts`](https://github.com/AsKing07/bsf-contracts), pas ici ([BSF-11](https://bschool.atlassian.net/browse/BSF-11)). Une fois publié, c'est lui qui fera foi ; ce tableau n'en est qu'un résumé.
+Le **contrat OpenAPI** de ce service est publié dans [`bsf-contracts`](https://github.com/AsKing07/bsf-contracts/blob/main/auth/openapi.yaml), pas ici ([BSF-11](https://bschool.atlassian.net/browse/BSF-11)). C'est lui qui fait foi ; ce tableau n'en est qu'un résumé.
 
 ## Contenu du dépôt
 
 | Dossier | Contenu |
 |---|---|
-| `backend/` | Service Spring Boot. Prototype issu du spike BSF-9, aligné sur le contrat BSF-11 |
+| `backend/` | Service Spring Boot, aligné sur le contrat BSF-11 |
 | `docs/` | Documentation technique, décisions d'architecture (ADR) |
 | `compose.yaml`, `docker/` | Environnement local : PostgreSQL et collecteur de mails (BSF-52) |
 | `.github/` | Modèle de pull request |
 
-## Lancer le prototype
+## Lancer le service
 
-Prérequis : **JDK 25** (ADR-002), et Docker allumé pour les tests des migrations (voir [Base de données](#base-de-données)). Si Maven répond `release version 25 not supported`, `JAVA_HOME` désigne un JDK plus ancien : `./mvnw -version` montre lequel. Maven n'a pas à être installé : le **Maven Wrapper** (`mvnw`, `mvnw.cmd`) télécharge Maven 3.9.11 au premier lancement.
+Prérequis : **JDK 25** (ADR-002) et **Docker** allumé. Si Maven répond `release version 25 not supported`, `JAVA_HOME` désigne un JDK plus ancien : `./mvnw -version` montre lequel. Maven n'a pas à être installé : le **Maven Wrapper** (`mvnw`, `mvnw.cmd`) télécharge Maven 3.9.11 au premier lancement.
+
+1. Copier `.env.example` en `.env` **à la racine du dépôt**, et y renseigner :
+
+| Variable | Valeur en local |
+|---|---|
+| `DB_PASSWORD`, `DB_MIGRATION_PASSWORD` | Deux mots de passe au choix, lettres et chiffres uniquement |
+| `ADMIN_INITIAL_EMAIL` | Une adresse fictive, par exemple `admin@exemple.test` |
+| `ADMIN_INITIAL_PASSWORD` | Au choix, 12 caractères au moins |
+| `BSF_DEV_PASSWORD` | Au choix : le mot de passe commun des comptes fictifs ci-dessous |
+
+2. Démarrer la base, puis le service :
 
 ```bash
-cd backend
-./mvnw clean test                               # 73 tests attendus, 0 échec (Windows : mvnw.cmd)
-```
-
-Pour le démarrer et voir la page de connexion dans un navigateur, le plus simple : copier `.env.example` en `.env` **à la racine du dépôt**, y renseigner `BSF_DEV_PASSWORD`, puis :
-
-```bash
+docker compose up -d --wait
 cd backend
 ./mvnw spring-boot:run                          # http://127.0.0.1:9000 (Windows : mvnw.cmd)
 ```
 
-Le fichier `.env` n'est jamais versionné. Il est lu au démarrage s'il existe (format `NOM=valeur`, **sans guillemets ni `export`**) ; une vraie variable d'environnement passe avant lui, et `--bsf.env-file=...` désigne un autre fichier. Sans `.env`, la variable suffit :
+Au démarrage, le service applique les migrations, puis crée les comptes qui manquent. Il **refuse de démarrer** si la base ne répond pas, ou si elle n'a aucun administrateur actif et que ses deux variables sont vides (D-097) ; le message dit quoi corriger.
 
-```powershell
-$env:BSF_DEV_PASSWORD="<au choix>"              # PowerShell ; bash : export BSF_DEV_PASSWORD=...
-mvnw.cmd spring-boot:run
+Les tests, eux, créent leurs propres bases et ne touchent jamais à celle du poste :
+
+```bash
+./mvnw clean test                               # 102 tests attendus, 0 échec
 ```
 
-L'application **refuse de démarrer sans ce mot de passe** : il n'y en a aucun dans le dépôt. Il est commun à tous les comptes fictifs, qui se connectent avec leur **adresse e-mail** — mêmes UUID que les exemples du contrat :
+Le fichier `.env` n'est jamais versionné. Il est lu au démarrage s'il existe (format `NOM=valeur`, **sans guillemets ni `export`**) ; une vraie variable d'environnement passe avant lui, et `--bsf.env-file=...` désigne un autre fichier.
+
+### Comptes créés au démarrage
+
+- **Premier administrateur** (D-045) : seulement si la base n'en a aucun d'actif. Il devra changer son mot de passe à la première connexion ; c'est enregistré en base, l'écran arrive avec [BSF-72](https://bschool.atlassian.net/browse/BSF-72).
+- **Comptes fictifs** : seulement si `BSF_DEV_PASSWORD` est rempli. **À laisser vide partout ailleurs que sur un poste de développement.** Vider la variable plus tard ne supprime pas ceux qui existent.
+
+Un compte déjà en base n'est jamais modifié : changer une de ces variables ensuite n'a pas d'effet sur lui. Pour repartir de zéro : `docker compose down -v`, puis `docker compose up -d --wait`.
+
+Les comptes fictifs se connectent avec leur **adresse e-mail** — mêmes UUID que les exemples du contrat :
 
 | Adresse | Rôles | État |
 |---|---|---|
@@ -116,21 +131,21 @@ Servie par `bsf-auth` sur `/login` (D-040), d'après la maquette **BSF-30** du f
 ### Changer son mot de passe
 
 `PUT /api/v1/me/password` avec le jeton d'accès, corps `{ "currentPassword", "newPassword" }` → **204**.
-400 `MOT_DE_PASSE_INCORRECT` si l'ancien est faux ; 400 `MOT_DE_PASSE_NON_CONFORME` si le nouveau fait moins de 12 caractères (règle **provisoire**) ou égale l'ancien ; 401 sans jeton valide. Les jetons émis avant le changement sont refusés **par l'API de `bsf-auth`** ; les autres produits, qui vérifient hors ligne, les acceptent jusqu'à leur expiration (durée de vie : ADR-003). En mémoire : un redémarrage rétablit le mot de passe de développement.
+400 `MOT_DE_PASSE_INCORRECT` si l'ancien est faux ; 400 `MOT_DE_PASSE_NON_CONFORME` si le nouveau fait moins de 12 caractères (règle **provisoire**) ou égale l'ancien ; 401 sans jeton valide. Les jetons émis avant le changement sont refusés **par l'API de `bsf-auth`** ; les autres produits, qui vérifient hors ligne, les acceptent jusqu'à leur expiration (durée de vie : ADR-003).
 
-## Ce que le prototype ne fait pas
+## Ce que le service ne fait pas encore
 
-À traiter avant d'en faire un service — ne pas supposer ces points acquis :
+Ne pas supposer ces points acquis :
 
 | Limite | Conséquence |
 |---|---|
-| Clé de signature **régénérée à chaque démarrage** | Tout redémarrage invalide les jetons émis. Il faut une clé persistante hors dépôt, avec rotation par `kid` |
-| Comptes (fictifs), mots de passe, clients et autorisations **en mémoire** | Rien n'est persisté. Les **migrations de la base sont écrites et testées** ([BSF-53](https://bschool.atlassian.net/browse/BSF-53), voir [Base de données](#base-de-données)) ; le service n'y est **pas encore branché**, c'est la suite de BSF-53, maintenant que l'[environnement local](#environnement-local) existe |
+| Clé de signature **régénérée à chaque démarrage** | Tout redémarrage invalide les jetons émis. Il faut une clé persistante hors dépôt, avec rotation par `kid` ([BSF-54](https://bschool.atlassian.net/browse/BSF-54), ADR-003) |
+| **Session de connexion en mémoire** | Après un redémarrage, l'utilisateur ressaisit son mot de passe. Son compte, lui, est en base |
+| Un compte désactivé **n'obtient plus de jeton**, mais le dernier émis reste valable jusqu'à son expiration (5 minutes) | Les autres produits vérifient les jetons sans nous appeler (D-019) |
+| Pas d'**annuaire** ni d'**administration des comptes** | Les routes du contrat restent à coder ([BSF-70](https://bschool.atlassian.net/browse/BSF-70), [BSF-20](https://bschool.atlassian.net/browse/BSF-20), [BSF-22](https://bschool.atlassian.net/browse/BSF-22)) |
 | « Mot de passe oublié ? » **affiché mais inactif** | Le parcours de réinitialisation arrivera d'un bloc, envoi d'e-mail compris ([BSF-21](https://bschool.atlassian.net/browse/BSF-21)) ; les liens du pied de page sont du texte tant que leurs pages n'existent pas |
 | **HTTP**, pas HTTPS | Valable en local seulement. Hors local : ADR-006 |
 | Pas de **jetons de rafraîchissement**, pas de **déconnexion** | À décider dans ADR-003 ([BSF-54](https://bschool.atlassian.net/browse/BSF-54)) |
-
-Les versions retenues par le prototype — Spring Boot 4.1.2, Spring Authorization Server via Spring Security 7 — **ne préjugent pas d'ADR-002** ([BSF-44](https://bschool.atlassian.net/browse/BSF-44)). Elles en sont une donnée d'entrée : le prototype montre que cette combinaison répond à notre besoin.
 
 ## Sécurité
 
@@ -155,7 +170,7 @@ docker compose up -d --wait     # rend la main quand la base est vraiment prête
 
 | Service | Adresse sur le poste | Contenu |
 |---|---|---|
-| PostgreSQL 18.6 | `localhost:5433` | Base `bsf_auth`, avec ses deux comptes, sans aucune table : c'est Flyway qui les crée |
+| PostgreSQL 18.6 | `localhost:5433` | Base `bsf_auth`, avec ses deux comptes. Les tables sont créées par Flyway, au premier démarrage du service |
 | Mailpit | <http://localhost:8025> | Tous les mails de développement. Il les garde et **n'envoie rien** : aucun ne peut atteindre une vraie boîte |
 
 Rien n'est joignable depuis le réseau : les ports sont publiés sur `127.0.0.1` seulement. Chaque dépôt a son propre environnement et son port (`bsf-auth` : 5433, `bsf-portail` : 5434), différents du 5432 habituel : ils tournent côte à côte, même avec un PostgreSQL déjà installé sur le poste.
@@ -183,7 +198,7 @@ Invoke-RestMethod -Method Post -Uri http://localhost:8025/api/v1/send -ContentTy
 curl -H 'Content-Type: application/json' http://localhost:8025/api/v1/send -d '{"From":{"Email":"bsf@exemple.test"},"To":[{"Email":"alice.martin@exemple.test"}],"Subject":"Essai","Text":"Bonjour"}'
 ```
 
-> `bsf-auth` n'utilise encore **ni cette base, ni ce collecteur** : il garde ses comptes en mémoire et n'envoie pas de mail. Cet environnement prépare son branchement (BSF-53, puis BSF-20 et BSF-21). Pour essayer la page de connexion aujourd'hui, Docker n'est pas nécessaire.
+> `bsf-auth` n'envoie pas encore de mail : le collecteur prépare l'invitation et la réinitialisation (BSF-20, BSF-21).
 
 ## Base de données
 
@@ -198,7 +213,12 @@ Le schéma de `bsf-auth` est écrit en **migrations Flyway** (outil retenu pour 
 | `V5__add_entities.sql` | Entités de l'entreprise, et entité **facultative** d'un compte (BSF-97) |
 | `V6__load_entities.sql` | Les cinq entités, **fictives** : le dépôt est public |
 
-**Où en est le service** : il ne lit pas encore cette base. Les migrations sont vérifiées par les tests (`AuthMigrationsTest`, sur un vrai PostgreSQL 18), mais Flyway et PostgreSQL ne sont déclarés qu'en portée `test` dans le `pom.xml`. Brancher le service sur la base (annuaire, mots de passe, premier administrateur créé au démarrage, autorisations OAuth2) le rendra dépendant d'un PostgreSQL pour démarrer : c'est pourquoi l'[environnement local](#environnement-local) (BSF-52) est venu d'abord, pour que personne, ni dans l'équipe ni au Passeport, ne se retrouve sans service.
+**Comment le service s'en sert** :
+
+- **SQL direct**, avec `JdbcClient`, sans JPA : peu de tables, et Spring Authorization Server fournit déjà ses propres classes JDBC. Ce choix ne vaut que pour `bsf-auth`.
+- **Deux comptes PostgreSQL** : Flyway applique les migrations au démarrage avec le compte propriétaire ; le service travaille avec le compte restreint, qui ne peut supprimer aucun compte utilisateur (RG-19).
+- **Les codes et jetons émis** sont dans `oauth2_authorization`, rattachés à l'UUID du compte. Une purge horaire supprime ceux qui ont expiré depuis plus d'un jour.
+- **Les applications autorisées** (Portail, Passeport) restent dans le code et le `.env`, pas en base (D-076).
 
 Comme pour le Portail : une migration fusionnée ne se modifie jamais, et aucun compte ni aucune donnée réelle n'entre dans une migration. Les tests demandent Docker (Testcontainers), ou un serveur PostgreSQL 18 désigné par `BSF_TEST_POSTGRES_URL` (voir le README de `bsf-portail`).
 

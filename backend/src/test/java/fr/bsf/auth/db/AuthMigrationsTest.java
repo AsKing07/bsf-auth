@@ -33,8 +33,8 @@ import org.junit.jupiter.params.provider.ValueSource;
  *
  * <p>Ces tests prouvent ce que la <strong>base</strong> garantit seule : aucun compte créé par migration, états
  * des comptes, unicité de l'adresse, un tuteur actif par alternant, un jeton valable par parcours, et les droits
- * du compte applicatif (aucune suppression de compte). Le service, lui, reste en mémoire pour l'instant : ces
- * tests ne le démarrent pas. Toutes les données sont fictives et générées.
+ * du compte applicatif (aucune suppression de compte). Ils ne démarrent pas le service : voir
+ * {@code StartupTest}. Toutes les données sont fictives et générées.
  */
 class AuthMigrationsTest {
 
