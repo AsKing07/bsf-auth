@@ -65,6 +65,13 @@
       <scope>runtime</scope>
     </dependency>
 
+    <!-- Page Swagger (BSF-104). Version construite sur Spring Boot 4.1.2, la nôtre : la 3.2.1 passe à Spring Boot 4.2. -->
+    <dependency>
+      <groupId>org.springdoc</groupId>
+      <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+      <version>3.2.0</version>
+    </dependency>
+
     <!-- Tests : volontairement sans spring-boot-starter-test, pour ne pas dépendre des
          déplacements de packages de Spring Boot 4. Le test démarre l'application lui-même. -->
     <dependency>

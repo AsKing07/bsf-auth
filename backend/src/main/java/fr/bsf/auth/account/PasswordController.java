@@ -1,5 +1,6 @@
 package fr.bsf.auth.account;
 
+import io.swagger.v3.oas.annotations.Operation;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -29,6 +30,7 @@ public class PasswordController {
     }
 
     @PutMapping("/password")
+    @Operation(summary = "Changer son mot de passe")
     public ResponseEntity<Void> changePassword(@AuthenticationPrincipal Jwt jwt, @RequestBody PasswordChange body) {
         service.change(UUID.fromString(jwt.getSubject()), body.currentPassword(), body.newPassword());
         return ResponseEntity.noContent().build();

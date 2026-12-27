@@ -1,5 +1,6 @@
 package fr.bsf.auth.entity;
 
+import io.swagger.v3.oas.annotations.Operation;
 import java.text.Collator;
 import java.util.Comparator;
 import java.util.List;
@@ -25,6 +26,7 @@ class EntityController {
 
     /** Toutes les entités, inactives comprises : des comptes et des sujets peuvent encore les porter. */
     @GetMapping
+    @Operation(summary = "Lister les entités")
     List<Entity> list() {
         // Tri fait ici, en ordre français : celui de la base dépend de son installation (« É » après « Z », parfois).
         Comparator<Entity> byLabel = Comparator.comparing(Entity::label, Collator.getInstance(Locale.FRENCH));
