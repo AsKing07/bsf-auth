@@ -24,6 +24,8 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.security.interfaces.RSAPublicKey;
+import java.sql.Connection;
+import java.sql.Statement;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -720,6 +722,55 @@ class OidcFlowTest {
 
     private static String logoutUrl(String idToken, String returnTo) {
         return base + "/connect/logout?id_token_hint=" + enc(idToken) + "&post_logout_redirect_uri=" + enc(returnTo);
+    }
+
+    // ------------------------------------------------------------------ entités (BSF-97)
+
+    @Test
+    void sansJetonValideLaListeDesEntitesEstRefusee() throws Exception {
+        assertThat(entities(null).statusCode()).isEqualTo(401);
+        assertThat(entities("pas-un-jeton").statusCode()).isEqualTo(401);
+        assertThat(entities(null).body()).contains("NON_AUTHENTIFIE");
+    }
+
+    @Test
+    void toutUtilisateurConnecteLitLesEntitesTrieesParLibelle() throws Exception {
+        String token = tokensFor(ALICE_EMAIL, PASSEPORT_CLIENT_ID, PASSEPORT_REDIRECT_URI)
+                .access();
+        HttpResponse<String> response = entities(token);
+        assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+        assertThat(response.body()).isEqualTo("""
+                [{"code":"RELATION_CLIENT","label":"Direction de la relation client","active":true},\
+                {"code":"DONNEES","label":"Direction des données","active":true},\
+                {"code":"RESSOURCES_HUMAINES","label":"Direction des ressources humaines","active":true},\
+                {"code":"RISQUES","label":"Direction des risques","active":true},\
+                {"code":"DIGITAL","label":"Direction du digital","active":true}]""");
+    }
+
+    @Test
+    void uneEntiteRetireeResteDansLaListeEtLesAccentsSuiventLOrdreFrancais() throws Exception {
+        String token =
+                tokensFor(ALICE_EMAIL, PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI).access();
+        try (Connection owner = db.asOwner();
+                Statement sql = owner.createStatement()) {
+            sql.execute("INSERT INTO entity (code, label, active) VALUES ('ETUDES', 'Études', false), "
+                    + "('ZONE', 'Zone fictive', true)");
+            try {
+                assertThat(entities(token).body())
+                        .contains("{\"code\":\"ETUDES\",\"label\":\"Études\",\"active\":false}")
+                        .containsSubsequence("DIGITAL", "ETUDES", "ZONE");
+            } finally {
+                sql.execute("DELETE FROM entity WHERE code IN ('ETUDES', 'ZONE')");
+            }
+        }
+    }
+
+    private static HttpResponse<String> entities(String token) throws Exception {
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(base + "/api/v1/entities"));
+        if (token != null) {
+            request.header("Authorization", "Bearer " + token);
+        }
+        return newBrowser().send(request.build(), HttpResponse.BodyHandlers.ofString());
     }
 
     // ------------------------------------------------------------------ outils : le « navigateur »
