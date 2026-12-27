@@ -30,7 +30,7 @@ public final class SigningKeys {
     private static final int MIN_BITS = 2048;
 
     private static final String HOW_TO =
-            "Créer une clé (README, section « Clé de signature »), et donner son chemin complet dans "
+            "Créer une clé (docs/configuration.md, « Clé de signature »), et donner son chemin complet dans "
                     + "JWT_SIGNING_KEY_PATH.";
 
     private SigningKeys() {}
