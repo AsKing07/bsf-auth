@@ -1,5 +1,7 @@
 # bsf-auth
 
+[![CI](https://github.com/AsKing07/bsf-auth/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/AsKing07/bsf-auth/actions/workflows/ci.yml)
+
 Service d'authentification partagé entre les trois produits du programme B-School Factory : Portail, Référentiel de compétences et Passeport Digital. Il porte les **comptes**, les **rôles** et l'émission des **jetons**.
 
 > **État : connexion et comptes en base.** Les jetons ont la forme fixée par le [contrat publié](https://github.com/AsKing07/bsf-contracts/blob/main/auth/openapi.yaml) ([BSF-11](https://bschool.atlassian.net/browse/BSF-11)), et les comptes, mots de passe et autorisations vivent dans PostgreSQL ([BSF-53](https://bschool.atlassian.net/browse/BSF-53)). Il manque encore l'annuaire et l'administration des comptes : voir [« Ce que le service ne fait pas encore »](#ce-que-le-service-ne-fait-pas-encore).
@@ -42,7 +44,7 @@ Le **contrat OpenAPI** de ce service est publié dans [`bsf-contracts`](https://
 | `backend/` | Service Spring Boot, aligné sur le contrat BSF-11 |
 | `docs/` | Documentation technique, décisions d'architecture (ADR) |
 | `compose.yaml`, `docker/` | Environnement local : PostgreSQL et collecteur de mails (BSF-52) |
-| `.github/` | Modèle de pull request |
+| `.github/` | Modèle de pull request, et la CI (BSF-51) |
 
 ## Lancer le service
 
@@ -225,6 +227,18 @@ Comme pour le Portail : une migration fusionnée ne se modifie jamais, et aucun 
 ## Contribuer
 
 Voir [CONTRIBUTING.md](CONTRIBUTING.md).
+
+### Avant d'ouvrir une pull request
+
+La [CI](.github/workflows/ci.yml) vérifie chaque pull request vers `main` : dépendances, format et lint, build, tests. Pour éviter un aller-retour, depuis `backend/` :
+
+```bash
+./mvnw spotless:apply                           # met le code en forme
+./mvnw clean test                               # compile (tout avertissement est une erreur) et lance les tests
+```
+
+- **Format** : [palantir-java-format](https://github.com/palantir/palantir-java-format), appliqué par Spotless. Personne ne règle l'indentation à la main, et une relecture ne porte que sur le fond.
+- **Lint** : le compilateur Java, avec `-Xlint` et `-Werror`. Un avertissement se corrige ; à défaut, il s'écarte à l'endroit précis par `@SuppressWarnings`, avec la raison en commentaire.
 
 ## Maintenance
 

@@ -24,7 +24,7 @@ Types usuels : `feat`, `fix`, `docs`, `test`, `refactor`, `chore`, `ci`.
 
 1. Ouvrir la PR vers `main` en remplissant le modèle (ticket, changement, tests exécutés, impacts).
 2. Demander une relecture **quand quelqu'un est disponible**. Un ticket traité à deux compte comme relecture. On n'attend pas indéfiniment.
-3. La fusion se fait quand la CI est verte (dès qu'elle existe) et que le diff est propre.
+3. La fusion se fait quand la CI est verte et que le diff est propre.
 
 ## Ce qui ne doit jamais être versionné
 
