@@ -12,7 +12,8 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.UUID;
+
+import fr.bsf.auth.db.TestPostgres;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -33,6 +34,7 @@ class ClientsConfigTest {
     @TempDir
     static Path dir;
 
+    private static TestPostgres.Database db;
     private static ConfigurableApplicationContext context;
     private static String base;
 
@@ -40,19 +42,22 @@ class ClientsConfigTest {
     static void startServer() throws Exception {
         Path envFile = dir.resolve(".env");
         Files.writeString(envFile, """
-            BSF_DEV_PASSWORD=%s
             BSF_CORS_ALLOWED_ORIGINS=%s,http://localhost:4201
             BSF_PORTAIL_REDIRECT_URI=%s
-            """.formatted(UUID.randomUUID(), NOUVELLE_ORIGINE, NOUVELLE_ADRESSE));
+            """.formatted(NOUVELLE_ORIGINE, NOUVELLE_ADRESSE));
+        db = TestPostgres.newDatabase();
         context = new SpringApplication(BsfAuthApplication.class)
-            .run("--server.port=0", "--bsf.env-file=" + envFile.toAbsolutePath());
+            .run(db.applicationArguments("--bsf.env-file=" + envFile.toAbsolutePath()));
         base = "http://127.0.0.1:" + context.getEnvironment().getProperty("local.server.port");
     }
 
     @AfterAll
-    static void stopServer() {
+    static void stopServer() throws Exception {
         if (context != null) {
             context.close();
+        }
+        if (db != null) {
+            db.close();
         }
     }
 

@@ -3,7 +3,7 @@ package fr.bsf.auth;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
-/** Spike BSF-9 : serveur OIDC minimal (Spring Authorization Server). Pas du code de production. */
+/** Service d'authentification des trois produits : fournisseur OpenID Connect (Spring Authorization Server). */
 @SpringBootApplication
 public class BsfAuthApplication {
 

@@ -45,10 +45,29 @@ class EnvFileTest {
     }
 
     @Test
-    void sansFichierNiVariableLeMotDePasseResteIntrouvable() throws Exception {
+    void sansFichierNiVariableAucunCompteFictifNEstDemande() throws Exception {
         try (ConfigurableApplicationContext context = start(Map.of(), dir.resolve("absent.env"))) {
-            assertThatThrownBy(() -> context.getEnvironment().getProperty("bsf.dev.password"))
-                .hasMessageContaining("BSF_DEV_PASSWORD");
+            assertThat(context.getEnvironment().getProperty("bsf.dev.password")).isEmpty();
+        }
+    }
+
+    @Test
+    void sansFichierNiVariableLesMotsDePasseDeLaBaseRestentIntrouvables() throws Exception {
+        try (ConfigurableApplicationContext context = start(Map.of(), dir.resolve("absent.env"))) {
+            assertThatThrownBy(() -> context.getEnvironment().getProperty("spring.datasource.password"))
+                .hasMessageContaining("DB_PASSWORD");
+            assertThatThrownBy(() -> context.getEnvironment().getProperty("spring.flyway.password"))
+                .hasMessageContaining("DB_MIGRATION_PASSWORD");
+        }
+    }
+
+    @Test
+    void leFichierEnvDonneDeuxComptesDeBaseDistincts() throws Exception {
+        Path envFile = write("DB_USER=service\nDB_PASSWORD=a\nDB_MIGRATION_USER=proprietaire\nDB_MIGRATION_PASSWORD=b\n");
+        try (ConfigurableApplicationContext context = start(Map.of(), envFile)) {
+            assertThat(context.getEnvironment().getProperty("spring.datasource.username")).isEqualTo("service");
+            assertThat(context.getEnvironment().getProperty("spring.flyway.user")).isEqualTo("proprietaire");
+            assertThat(context.getEnvironment().getProperty("spring.flyway.placeholders.appRole")).isEqualTo("service");
         }
     }
 

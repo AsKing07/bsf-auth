@@ -14,14 +14,10 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 /**
  * Changement de mot de passe par l'utilisateur connecté (BSF-10, {@code PUT /api/v1/me/password}).
  *
- * <p>Règles : l'ancien mot de passe est exigé ; le nouveau respecte la politique (12 à 128 caractères,
- * <strong>provisoire</strong>, hypothèse de la maquette) et diffère de l'ancien ; il est haché ; la date
+ * <p>Règles : l'ancien mot de passe est exigé ; le nouveau respecte {@link PasswordPolicy} et diffère de l'ancien ; il est haché ; la date
  * du changement est conservée, et les jetons émis avant elle sont refusés par l'API de {@code bsf-auth}.
  */
 public class PasswordChangeService {
-
-    static final int MIN_LENGTH = 12;
-    static final int MAX_LENGTH = 128;
 
     private final UserDirectory directory;
     private final PasswordStore passwords;
@@ -50,10 +46,10 @@ public class PasswordChangeService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "MOT_DE_PASSE_INCORRECT",
                 "Le mot de passe actuel est incorrect.");
         }
-        int length = newPassword.codePointCount(0, newPassword.length());
-        if (length < MIN_LENGTH || length > MAX_LENGTH) {
+        if (!PasswordPolicy.accepts(newPassword)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "MOT_DE_PASSE_NON_CONFORME",
-                "Le nouveau mot de passe doit contenir entre " + MIN_LENGTH + " et " + MAX_LENGTH + " caractères.");
+                "Le nouveau mot de passe doit contenir entre " + PasswordPolicy.MIN_LENGTH + " et "
+                    + PasswordPolicy.MAX_LENGTH + " caractères.");
         }
         if (newPassword.equals(currentPassword)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "MOT_DE_PASSE_NON_CONFORME",

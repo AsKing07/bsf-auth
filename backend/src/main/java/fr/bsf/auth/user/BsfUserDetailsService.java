@@ -26,7 +26,9 @@ public class BsfUserDetailsService implements UserDetailsService {
         BsfUser user = directory.findByEmail(email)
             .orElseThrow(() -> new UsernameNotFoundException("compte inconnu"));
         String encoded = passwords.find(user.id()).map(PasswordStore.Credential::encodedPassword).orElse(null);
-        return User.withUsername(user.email())
+        // Le nom interne est l'UUID, pas l'adresse : c'est lui que gardent la session et les autorisations en base.
+        // Une adresse peut changer, l'UUID jamais (RG-23).
+        return User.withUsername(user.id().toString())
             // Sans mot de passe (compte invité), une valeur qu'aucun encodeur n'acceptera.
             .password(encoded != null ? encoded : "{noop}" + java.util.UUID.randomUUID())
             .roles(user.roles().toArray(String[]::new))
