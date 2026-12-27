@@ -13,6 +13,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.nimbusds.jose.jwk.JWKSet;
 import fr.bsf.auth.db.TestPostgres;
+import jakarta.servlet.ServletContext;
 import java.net.CookieManager;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -651,6 +652,74 @@ class OidcFlowTest {
                                 .access())
                         .getSubject())
                 .isEqualTo(ALICE.toString());
+    }
+
+    // ------------------------------------------------------------------ durées et déconnexion (ADR-003)
+
+    @Test
+    void leJetonDure30MinutesPourLesDeuxProduitsEtSansJetonDeRenouvellement() throws Exception {
+        for (String[] client :
+                new String[][] {{PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI}, {PASSEPORT_CLIENT_ID, PASSEPORT_REDIRECT_URI}
+                }) {
+            Jwt jwt = decodeViaJwks(tokensFor(ALICE_EMAIL, client[0], client[1]).access());
+            assertThat(Duration.between(jwt.getIssuedAt(), jwt.getExpiresAt())).isEqualTo(Duration.ofMinutes(30));
+        }
+        Pkce pkce = Pkce.generate();
+        String code = queryParam(authorizeAndLogin(newBrowser(), authorizeUrl(pkce.challenge(), "s")), "code");
+        assertThat(exchange(code, pkce.verifier()).body())
+                .contains("access_token")
+                .doesNotContain("refresh_token");
+    }
+
+    @Test
+    void laSessionSeFermeApres8HeuresSansActivite() {
+        assertThat(context.getBean(ServletContext.class).getSessionTimeout())
+                .as("en minutes")
+                .isEqualTo(8 * 60);
+    }
+
+    @Test
+    void unJetonResteValableApresUnRedemarrage() throws Exception {
+        String token =
+                tokensFor(ALICE_EMAIL, PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI).access();
+        try (ConfigurableApplicationContext restarted = new SpringApplication(BsfAuthApplication.class)
+                .run(db.applicationArguments("--bsf.dev.password=" + PASSWORD))) {
+            String published =
+                    "http://127.0.0.1:" + restarted.getEnvironment().getProperty("local.server.port") + JWKS_PATH;
+            Jwt jwt = NimbusJwtDecoder.withJwkSetUri(published).build().decode(token);
+            assertThat(jwt.getSubject()).isEqualTo(ALICE.toString());
+        }
+    }
+
+    @Test
+    void seDeconnecterDuPortailFermeAussiLaSessionDuPasseport() throws Exception {
+        HttpClient browser = newBrowser();
+        Pkce pkce = Pkce.generate();
+        String code = queryParam(authorizeAndLogin(browser, authorizeUrl(pkce.challenge(), "s")), "code");
+        String idToken = jsonString(exchange(code, pkce.verifier()).body(), "id_token");
+
+        assertThat(location(get(browser, logoutUrl(idToken, "http://localhost:4200/"))))
+                .isEqualTo("http://localhost:4200/");
+
+        String passeport = authorizeUrl(PASSEPORT_CLIENT_ID, PASSEPORT_REDIRECT_URI, pkce.challenge(), "r");
+        assertThat(resolve(location(get(browser, passeport))).getPath()).isEqualTo("/login");
+    }
+
+    @Test
+    void uneAdresseDeRetourNonDeclareeEstRefuseeEtLaSessionResteOuverte() throws Exception {
+        HttpClient browser = newBrowser();
+        Pkce pkce = Pkce.generate();
+        String code = queryParam(authorizeAndLogin(browser, authorizeUrl(pkce.challenge(), "s")), "code");
+        String idToken = jsonString(exchange(code, pkce.verifier()).body(), "id_token");
+
+        assertThat(get(browser, logoutUrl(idToken, "http://ailleurs.exemple.test/"))
+                        .statusCode())
+                .isEqualTo(400);
+        assertThat(location(get(browser, authorizeUrl(pkce.challenge(), "s")))).startsWith(PORTAIL_REDIRECT_URI);
+    }
+
+    private static String logoutUrl(String idToken, String returnTo) {
+        return base + "/connect/logout?id_token_hint=" + enc(idToken) + "&post_logout_redirect_uri=" + enc(returnTo);
     }
 
     // ------------------------------------------------------------------ outils : le « navigateur »

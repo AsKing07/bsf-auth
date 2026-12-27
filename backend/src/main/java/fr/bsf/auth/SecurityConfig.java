@@ -10,18 +10,15 @@ import fr.bsf.auth.account.PasswordChangeService;
 import fr.bsf.auth.api.ApiSecurityErrors;
 import fr.bsf.auth.api.IssuedAfterPasswordChangeValidator;
 import fr.bsf.auth.login.LoginFailureHandler;
+import fr.bsf.auth.startup.SigningKeys;
 import fr.bsf.auth.user.BsfUserDetailsService;
 import fr.bsf.auth.user.JdbcUserDirectory;
 import fr.bsf.auth.user.PasswordStore;
 import fr.bsf.auth.user.UserDirectory;
 import java.net.URI;
-import java.security.KeyPair;
-import java.security.KeyPairGenerator;
-import java.security.interfaces.RSAPrivateKey;
-import java.security.interfaces.RSAPublicKey;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.List;
-import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -55,6 +52,7 @@ import org.springframework.security.oauth2.server.authorization.client.Registere
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.settings.AuthorizationServerSettings;
 import org.springframework.security.oauth2.server.authorization.settings.ClientSettings;
+import org.springframework.security.oauth2.server.authorization.settings.TokenSettings;
 import org.springframework.security.oauth2.server.authorization.token.JwtEncodingContext;
 import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenCustomizer;
 import org.springframework.security.web.SecurityFilterChain;
@@ -95,6 +93,12 @@ public class SecurityConfig {
     public static final String PORTAIL_REDIRECT_URI = "http://localhost:4200/callback";
 
     public static final String PASSEPORT_REDIRECT_URI = "http://localhost:4201/callback";
+    /**
+     * Durée du jeton d'accès (ADR-003). C'est aussi le délai pendant lequel un compte désactivé garde l'accès au
+     * Portail et au Passeport : les API vérifient le jeton sans nous appeler (D-042).
+     */
+    public static final Duration ACCESS_TOKEN_LIFETIME = Duration.ofMinutes(30);
+
     public static final String JWKS_PATH = "/.well-known/jwks.json";
 
     /** Chaîne dédiée aux endpoints du protocole (authorize, token, jwks, discovery). */
@@ -249,6 +253,8 @@ public class SecurityConfig {
     RegisteredClientRepository registeredClientRepository(
             @Value("${bsf.clients.portail.redirect-uri}") String portailRedirectUri,
             @Value("${bsf.clients.passeport.redirect-uri}") String passeportRedirectUri,
+            @Value("${bsf.clients.portail.post-logout-uri}") String portailPostLogoutUri,
+            @Value("${bsf.clients.passeport.post-logout-uri}") String passeportPostLogoutUri,
             @Value("${bsf.cors.allowed-origins}") List<String> corsOrigins) {
         for (String uri : List.of(portailRedirectUri, passeportRedirectUri)) {
             String origin = originOf(uri);
@@ -261,8 +267,8 @@ public class SecurityConfig {
             }
         }
         return new InMemoryRegisteredClientRepository(
-                publicClient(PORTAIL_CLIENT_ID, "Portail B-School Factory", portailRedirectUri),
-                publicClient(PASSEPORT_CLIENT_ID, "Passeport digital", passeportRedirectUri));
+                publicClient(PORTAIL_CLIENT_ID, "Portail B-School Factory", portailRedirectUri, portailPostLogoutUri),
+                publicClient(PASSEPORT_CLIENT_ID, "Passeport digital", passeportRedirectUri, passeportPostLogoutUri));
     }
 
     /** Origine d'une adresse (schéma, hôte, port), telle que le navigateur l'envoie dans l'en-tête Origin. */
@@ -272,7 +278,8 @@ public class SecurityConfig {
     }
 
     /** @param clientName nom affiché sur la page de connexion (« redirigé depuis le … ») */
-    private static RegisteredClient publicClient(String clientId, String clientName, String redirectUri) {
+    private static RegisteredClient publicClient(
+            String clientId, String clientName, String redirectUri, String postLogoutUri) {
         // Identifiant stable : les autorisations en base y font référence, il doit survivre à un redémarrage.
         return RegisteredClient.withId(clientId)
                 .clientId(clientId)
@@ -280,6 +287,7 @@ public class SecurityConfig {
                 .clientAuthenticationMethod(ClientAuthenticationMethod.NONE)
                 .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
                 .redirectUri(redirectUri)
+                .postLogoutRedirectUri(postLogoutUri)
                 .scope(OidcScopes.OPENID)
                 .scope(OidcScopes.PROFILE)
                 .scope(OidcScopes.EMAIL)
@@ -287,23 +295,16 @@ public class SecurityConfig {
                         .requireProofKey(true)
                         .requireAuthorizationConsent(false)
                         .build())
+                .tokenSettings(TokenSettings.builder()
+                        .accessTokenTimeToLive(ACCESS_TOKEN_LIFETIME)
+                        .build())
                 .build();
     }
 
-    /** Paire de clés RSA générée au démarrage : rien de secret n'est versionné. */
+    /** Clé de signature (ADR-003) : un fichier hors du dépôt, ou une clé temporaire en développement. */
     @Bean
-    RSAKey rsaKey() {
-        try {
-            KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
-            generator.initialize(2048);
-            KeyPair keyPair = generator.generateKeyPair();
-            return new RSAKey.Builder((RSAPublicKey) keyPair.getPublic())
-                    .privateKey((RSAPrivateKey) keyPair.getPrivate())
-                    .keyID(UUID.randomUUID().toString())
-                    .build();
-        } catch (Exception ex) {
-            throw new IllegalStateException("Génération de la clé RSA impossible", ex);
-        }
+    RSAKey rsaKey(@Value("${bsf.signing-key.path}") String path, @Value("${bsf.dev.password}") String devPassword) {
+        return SigningKeys.load(path, !devPassword.isBlank());
     }
 
     @Bean

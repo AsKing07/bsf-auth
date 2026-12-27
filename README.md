@@ -72,7 +72,7 @@ Au démarrage, le service applique les migrations, puis crée les comptes qui ma
 Les tests, eux, créent leurs propres bases et ne touchent jamais à celle du poste :
 
 ```bash
-./mvnw clean test                               # 102 tests attendus, 0 échec
+./mvnw clean test                               # 111 tests attendus, 0 échec
 ```
 
 Le fichier `.env` n'est jamais versionné. Il est lu au démarrage s'il existe (format `NOM=valeur`, **sans guillemets ni `export`**) ; une vraie variable d'environnement passe avant lui, et `--bsf.env-file=...` désigne un autre fichier.
@@ -107,6 +107,7 @@ Les variables d'environnement visées par le service sont listées dans [`.env.e
 |---|---|---|
 | `BSF_PORTAIL_REDIRECT_URI` | Où `bsf-auth` renvoie l'utilisateur après connexion au Portail | `http://localhost:4200/callback` |
 | `BSF_PASSEPORT_REDIRECT_URI` | Idem pour le Passeport | `http://localhost:4201/callback` |
+| `BSF_PORTAIL_POST_LOGOUT_URI`, `BSF_PASSEPORT_POST_LOGOUT_URI` | Où ramener l'utilisateur après une déconnexion. Comparée au caractère près | `http://localhost:4200/`, `http://localhost:4201/` |
 | `BSF_CORS_ALLOWED_ORIGINS` | Origines (`schéma://hôte:port`, séparées par des virgules) autorisées à appeler `/oauth2/token`, `/.well-known/*`, `/userinfo` et `/api/**` depuis le navigateur | `http://localhost:4200,http://localhost:4201` |
 
 Sans ces lignes, ce sont les valeurs du développement local (D-076). Si une adresse de retour n'a pas son origine dans `BSF_CORS_ALLOWED_ORIGINS`, un avertissement s'affiche au démarrage : l'application serait redirigée vers la connexion mais ne pourrait pas échanger son code. Exemple, Portail lancé sur le port 4300 :
@@ -119,6 +120,38 @@ BSF_CORS_ALLOWED_ORIGINS=http://localhost:4300,http://localhost:4201
 Les adresses de production se déclareront de la même façon, une fois l'hébergement choisi (ADR-006). Aucun cookie n'est accepté en CORS. Les tests ignorent le `.env` du poste : ils valent pour la configuration par défaut.
 
 Avec la portée `profile`, l'`id_token` porte aussi `given_name` et `family_name` (claims standard d'OpenID Connect), pour l'affichage ; jamais le jeton d'accès.
+
+### Durée des connexions et déconnexion
+
+Règles fixées par l'ADR-003, dans `bsf-portail/docs/adr/`.
+
+| | Durée | À l'expiration |
+|---|---|---|
+| **Jeton d'accès** | 30 minutes | L'application renvoie l'utilisateur vers `/oauth2/authorize`, par une navigation : il revient avec un nouveau jeton, sans rien saisir |
+| **Session commune** | 8 heures sans activité | Le mot de passe est redemandé |
+
+Il n'y a pas de jeton de renouvellement : le framework n'en émet pas pour une application web sans secret.
+
+**Se déconnecter** : envoyer l'utilisateur, par une navigation, sur `end_session_endpoint` (`/connect/logout`) avec deux paramètres, `id_token_hint` (son `id_token`) et `post_logout_redirect_uri` (l'adresse déclarée ci-dessus). La session commune se ferme : le Portail **et** le Passeport redemanderont le mot de passe. Un jeton déjà émis reste valable jusqu'à son expiration.
+
+### Clé de signature
+
+La clé privée signe les jetons ; les autres produits les vérifient avec la clé publique, publiée sur `/.well-known/jwks.json`.
+
+| Situation | Que mettre dans `JWT_SIGNING_KEY_PATH` |
+|---|---|
+| **Poste de développement** (`BSF_DEV_PASSWORD` rempli) | Rien : une clé temporaire est créée à chaque démarrage. Après un redémarrage, il faut un nouveau jeton |
+| **Partout ailleurs** | Le chemin **complet** du fichier de clé. Sans lui, le service refuse de démarrer |
+
+Créer une clé, dans un dossier **hors de tout dépôt** :
+
+```bash
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out bsf-auth-signing.pem
+```
+
+Sous Windows, `openssl` est fourni avec Git : lancer la commande dans **Git Bash**. Ce fichier est un secret : ni dans un dépôt, ni dans un message, ni dans un ticket.
+
+**Si la clé fuit** : en créer une nouvelle, remplacer le fichier, redémarrer `bsf-auth`, puis prévenir le Passeport, qui doit oublier l'ancienne clé publique (redémarrer son API suffit). Chacun obtient alors un nouveau jeton ; aucune donnée n'est perdue. Hors fuite, la clé ne change pas.
 
 ### La page de connexion
 
@@ -133,7 +166,7 @@ Servie par `bsf-auth` sur `/login` (D-040), d'après la maquette **BSF-30** du f
 ### Changer son mot de passe
 
 `PUT /api/v1/me/password` avec le jeton d'accès, corps `{ "currentPassword", "newPassword" }` → **204**.
-400 `MOT_DE_PASSE_INCORRECT` si l'ancien est faux ; 400 `MOT_DE_PASSE_NON_CONFORME` si le nouveau fait moins de 12 caractères (règle **provisoire**) ou égale l'ancien ; 401 sans jeton valide. Les jetons émis avant le changement sont refusés **par l'API de `bsf-auth`** ; les autres produits, qui vérifient hors ligne, les acceptent jusqu'à leur expiration (durée de vie : ADR-003).
+400 `MOT_DE_PASSE_INCORRECT` si l'ancien est faux ; 400 `MOT_DE_PASSE_NON_CONFORME` si le nouveau fait moins de 12 caractères (règle **provisoire**) ou égale l'ancien ; 401 sans jeton valide. Les jetons émis avant le changement sont refusés **par l'API de `bsf-auth`** ; les autres produits, qui vérifient hors ligne, les acceptent jusqu'à leur expiration (30 minutes au plus).
 
 ## Ce que le service ne fait pas encore
 
@@ -141,13 +174,12 @@ Ne pas supposer ces points acquis :
 
 | Limite | Conséquence |
 |---|---|
-| Clé de signature **régénérée à chaque démarrage** | Tout redémarrage invalide les jetons émis. Il faut une clé persistante hors dépôt, avec rotation par `kid` ([BSF-54](https://bschool.atlassian.net/browse/BSF-54), ADR-003) |
 | **Session de connexion en mémoire** | Après un redémarrage, l'utilisateur ressaisit son mot de passe. Son compte, lui, est en base |
-| Un compte désactivé **n'obtient plus de jeton**, mais le dernier émis reste valable jusqu'à son expiration (5 minutes) | Les autres produits vérifient les jetons sans nous appeler (D-019) |
+| Un compte désactivé **n'obtient plus de jeton**, mais le dernier émis reste valable jusqu'à son expiration (**30 minutes**) | Les autres produits vérifient les jetons sans nous appeler (D-019). Compromis accepté par l'ADR-003, à revoir avant tout usage de données réelles |
 | Pas d'**annuaire** ni d'**administration des comptes** | Les routes du contrat restent à coder ([BSF-70](https://bschool.atlassian.net/browse/BSF-70), [BSF-20](https://bschool.atlassian.net/browse/BSF-20), [BSF-22](https://bschool.atlassian.net/browse/BSF-22)) |
 | « Mot de passe oublié ? » **affiché mais inactif** | Le parcours de réinitialisation arrivera d'un bloc, envoi d'e-mail compris ([BSF-21](https://bschool.atlassian.net/browse/BSF-21)) ; les liens du pied de page sont du texte tant que leurs pages n'existent pas |
 | **HTTP**, pas HTTPS | Valable en local seulement. Hors local : ADR-006 |
-| Pas de **jetons de rafraîchissement**, pas de **déconnexion** | À décider dans ADR-003 ([BSF-54](https://bschool.atlassian.net/browse/BSF-54)) |
+| La déconnexion existe, mais **aucun bouton ne l'appelle encore** dans le Portail | Il arrive avec [BSF-84](https://bschool.atlassian.net/browse/BSF-84) |
 
 ## Sécurité
 
