@@ -5,7 +5,6 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
-
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
@@ -33,12 +32,13 @@ public class PasswordStore {
         return jdbc.sql("""
                 SELECT password_hash, password_changed_at FROM app_user
                  WHERE id = :id AND password_hash IS NOT NULL""")
-            .param("id", userId)
-            .query((row, rowNumber) -> {
-                OffsetDateTime changedAt = row.getObject("password_changed_at", OffsetDateTime.class);
-                return new Credential(row.getString("password_hash"), changedAt == null ? null : changedAt.toInstant());
-            })
-            .optional();
+                .param("id", userId)
+                .query((row, rowNumber) -> {
+                    OffsetDateTime changedAt = row.getObject("password_changed_at", OffsetDateTime.class);
+                    return new Credential(
+                            row.getString("password_hash"), changedAt == null ? null : changedAt.toInstant());
+                })
+                .optional();
     }
 
     /** Remplace le mot de passe. L'obligation de le changer, s'il y en avait une, est alors remplie. */
@@ -47,10 +47,10 @@ public class PasswordStore {
                 UPDATE app_user
                    SET password_hash = :hash, password_changed_at = :changedAt, must_change_password = false
                  WHERE id = :id""")
-            .param("hash", encodedPassword)
-            .param("changedAt", changedAt.atOffset(ZoneOffset.UTC))
-            .param("id", userId)
-            .update();
+                .param("hash", encodedPassword)
+                .param("changedAt", changedAt.atOffset(ZoneOffset.UTC))
+                .param("id", userId)
+                .update();
         if (updated != 1) {
             throw new IllegalStateException("Changement de mot de passe d'un compte inexistant");
         }

@@ -1,9 +1,7 @@
 package fr.bsf.auth.api;
 
-import java.time.Instant;
-
 import jakarta.servlet.http.HttpServletRequest;
-
+import java.time.Instant;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -28,6 +26,8 @@ public class ApiExceptionHandler {
 
     static ResponseEntity<String> respond(HttpStatus status, String code, String message, HttpServletRequest request) {
         ApiError error = new ApiError(Instant.now(), status.value(), code, message, request.getRequestURI());
-        return ResponseEntity.status(status).contentType(MediaType.APPLICATION_JSON).body(error.toJson());
+        return ResponseEntity.status(status)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(error.toJson());
     }
 }

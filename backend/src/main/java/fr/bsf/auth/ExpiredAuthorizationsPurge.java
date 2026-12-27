@@ -25,8 +25,7 @@ public class ExpiredAuthorizationsPurge {
         int deleted = jdbc.sql("""
                 DELETE FROM oauth2_authorization
                  WHERE GREATEST(authorization_code_expires_at, access_token_expires_at, oidc_id_token_expires_at,
-                                refresh_token_expires_at) < now() - interval '1 day'""")
-            .update();
+                                refresh_token_expires_at) < now() - interval '1 day'""").update();
         if (deleted > 0) {
             LOG.info("{} autorisation(s) expirée(s) supprimée(s).", deleted);
         }

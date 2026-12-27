@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import fr.bsf.auth.user.AccountStatus;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -17,9 +18,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-
-import fr.bsf.auth.user.AccountStatus;
-
 import org.flywaydb.core.api.MigrationVersion;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -68,8 +66,16 @@ class AuthMigrationsTest {
         assertThat(queryStrings("""
                 SELECT table_name FROM information_schema.tables
                  WHERE table_schema = 'public' AND table_name <> 'flyway_schema_history' ORDER BY table_name"""))
-            .containsExactly("app_user", "entity", "oauth2_authorization", "oauth2_authorization_consent",
-                "oauth2_registered_client", "one_time_token", "role", "tutorship", "user_role");
+                .containsExactly(
+                        "app_user",
+                        "entity",
+                        "oauth2_authorization",
+                        "oauth2_authorization_consent",
+                        "oauth2_registered_client",
+                        "one_time_token",
+                        "role",
+                        "tutorship",
+                        "user_role");
         assertThat(db.flyway().info().current().getVersion()).isEqualTo(MigrationVersion.fromVersion("6"));
     }
 
@@ -83,9 +89,16 @@ class AuthMigrationsTest {
     @Test
     void leCatalogueDesRolesEstCeluiDuContratPublie() throws SQLException {
         // bsf-contracts/auth/openapi.yaml, schéma RoleCode (BSF-11).
-        assertThat(queryStrings("SELECT code FROM role ORDER BY code")).containsExactlyInAnyOrder(
-            "ADMINISTRATEUR", "RESPONSABLE_PEDAGOGIQUE", "REFERENT_M2I", "REFERENT_MAALSI", "PORTEUR", "ALTERNANT",
-            "TUTEUR", "EXPERT");
+        assertThat(queryStrings("SELECT code FROM role ORDER BY code"))
+                .containsExactlyInAnyOrder(
+                        "ADMINISTRATEUR",
+                        "RESPONSABLE_PEDAGOGIQUE",
+                        "REFERENT_M2I",
+                        "REFERENT_MAALSI",
+                        "PORTEUR",
+                        "ALTERNANT",
+                        "TUTEUR",
+                        "EXPERT");
     }
 
     @Test
@@ -95,7 +108,9 @@ class AuthMigrationsTest {
                 stepByStep.flywayUpTo(version).migrate();
             }
             List<String> reference = SchemaFingerprint.of(db);
-            assertThat(reference).as("empreinte non vide : la comparaison n'est pas vide de sens").hasSizeGreaterThan(100);
+            assertThat(reference)
+                    .as("empreinte non vide : la comparaison n'est pas vide de sens")
+                    .hasSizeGreaterThan(100);
             assertThat(SchemaFingerprint.of(stepByStep)).isEqualTo(reference);
         }
     }
@@ -129,8 +144,10 @@ class AuthMigrationsTest {
         @Test
         void unNouveauCompteEstInviteEtSansMotDePasse() throws SQLException {
             UUID user = user("INVITE", null);
-            assertThat(queryString("SELECT status FROM app_user WHERE id = ?", user)).isEqualTo("INVITE");
-            assertThat(queryString("SELECT password_hash FROM app_user WHERE id = ?", user)).isNull();
+            assertThat(queryString("SELECT status FROM app_user WHERE id = ?", user))
+                    .isEqualTo("INVITE");
+            assertThat(queryString("SELECT password_hash FROM app_user WHERE id = ?", user))
+                    .isNull();
         }
 
         @Test
@@ -143,26 +160,34 @@ class AuthMigrationsTest {
         void lAdresseEstUniqueSansTenirCompteDeLaCasse() throws SQLException {
             String address = "camille." + UUID.randomUUID() + "@exemple.test";
             exec("INSERT INTO app_user (email, last_name, first_name) VALUES (?, 'Fictif', 'Camille')", address);
-            assertRejected(UNIQUE_VIOLATION, () -> exec(
-                "INSERT INTO app_user (email, last_name, first_name) VALUES (?, 'Fictif', 'Camille')",
-                address.toUpperCase()));
+            assertRejected(
+                    UNIQUE_VIOLATION,
+                    () -> exec(
+                            "INSERT INTO app_user (email, last_name, first_name) VALUES (?, 'Fictif', 'Camille')",
+                            address.toUpperCase()));
         }
 
         @ParameterizedTest
         @ValueSource(strings = {"sans-arobase", "deux@@exemple.test", "espace dans@exemple.test", "x@sans-point"})
         void uneAdresseMalFormeeEstRefusee(String address) {
-            assertRejected(CHECK_VIOLATION, () -> exec(
-                "INSERT INTO app_user (email, last_name, first_name) VALUES (?, 'Fictif', 'Compte')", address));
+            assertRejected(
+                    CHECK_VIOLATION,
+                    () -> exec(
+                            "INSERT INTO app_user (email, last_name, first_name) VALUES (?, 'Fictif', 'Compte')",
+                            address));
         }
 
         @Test
         void d068LaFormationNeConnaitQueM2IEtMaalsi() {
-            assertRejected(CHECK_VIOLATION, () -> exec(
-                "INSERT INTO app_user (email, last_name, first_name, program_code) VALUES (?, 'Fictif', 'A', 'MBA')",
-                email()));
+            assertRejected(
+                    CHECK_VIOLATION,
+                    () -> exec(
+                            "INSERT INTO app_user (email, last_name, first_name, program_code) VALUES (?, 'Fictif', 'A', 'MBA')",
+                            email()));
             assertThatCode(() -> exec(
-                "INSERT INTO app_user (email, last_name, first_name, program_code) VALUES (?, 'Fictif', 'A', 'MAALSI')",
-                email())).doesNotThrowAnyException();
+                            "INSERT INTO app_user (email, last_name, first_name, program_code) VALUES (?, 'Fictif', 'A', 'MAALSI')",
+                            email()))
+                    .doesNotThrowAnyException();
         }
 
         @Test
@@ -170,8 +195,10 @@ class AuthMigrationsTest {
             UUID user = user("ACTIF", FAKE_HASH);
             assertRejected(CHECK_VIOLATION, () -> exec("UPDATE app_user SET status = 'DESACTIVE' WHERE id = ?", user));
             assertThatCode(() -> exec(
-                "UPDATE app_user SET status = 'DESACTIVE', deactivated_at = now(), deactivated_by = ? WHERE id = ?",
-                user("ACTIF", FAKE_HASH), user)).doesNotThrowAnyException();
+                            "UPDATE app_user SET status = 'DESACTIVE', deactivated_at = now(), deactivated_by = ? WHERE id = ?",
+                            user("ACTIF", FAKE_HASH),
+                            user))
+                    .doesNotThrowAnyException();
         }
     }
 
@@ -181,23 +208,26 @@ class AuthMigrationsTest {
         @Test
         void d100LEntiteDUnCompteEstFacultative() throws SQLException {
             UUID user = user("ACTIF", FAKE_HASH);
-            assertThat(queryString("SELECT entity_code FROM app_user WHERE id = ?", user)).isNull();
+            assertThat(queryString("SELECT entity_code FROM app_user WHERE id = ?", user))
+                    .isNull();
             assertThatCode(() -> exec("UPDATE app_user SET entity_code = 'DIGITAL' WHERE id = ?", user))
-                .doesNotThrowAnyException();
+                    .doesNotThrowAnyException();
         }
 
         @Test
         void d100UneEntiteAbsenteDeLaListeEstRefusee() throws SQLException {
             UUID user = user("ACTIF", FAKE_HASH);
-            assertRejected(FOREIGN_KEY_VIOLATION, () -> exec(
-                "UPDATE app_user SET entity_code = 'INCONNUE' WHERE id = ?", user));
+            assertRejected(
+                    FOREIGN_KEY_VIOLATION,
+                    () -> exec("UPDATE app_user SET entity_code = 'INCONNUE' WHERE id = ?", user));
         }
 
         @Test
         void laListeContientDesEntitesToutesActives() throws SQLException {
-            assertThat(queryStrings("SELECT code FROM entity WHERE active ORDER BY code")).containsExactly(
-                "DIGITAL", "DONNEES", "RELATION_CLIENT", "RESSOURCES_HUMAINES", "RISQUES");
-            assertThat(queryString("SELECT count(*) FROM entity WHERE NOT active")).isEqualTo("0");
+            assertThat(queryStrings("SELECT code FROM entity WHERE active ORDER BY code"))
+                    .containsExactly("DIGITAL", "DONNEES", "RELATION_CLIENT", "RESSOURCES_HUMAINES", "RISQUES");
+            assertThat(queryString("SELECT count(*) FROM entity WHERE NOT active"))
+                    .isEqualTo("0");
         }
 
         @ParameterizedTest
@@ -210,8 +240,9 @@ class AuthMigrationsTest {
         void leServiceLitLaListeSansPouvoirLaModifier() throws SQLException {
             try (Connection app = db.asApplication()) {
                 exec(app, "SELECT code, label, active FROM entity");
-                assertRejected(INSUFFICIENT_PRIVILEGE, () -> exec(app,
-                    "INSERT INTO entity (code, label) VALUES ('INTRUSE', 'Intruse')"));
+                assertRejected(
+                        INSUFFICIENT_PRIVILEGE,
+                        () -> exec(app, "INSERT INTO entity (code, label) VALUES ('INTRUSE', 'Intruse')"));
                 assertRejected(INSUFFICIENT_PRIVILEGE, () -> exec(app, "UPDATE entity SET active = false"));
                 assertRejected(INSUFFICIENT_PRIVILEGE, () -> exec(app, "DELETE FROM entity"));
             }
@@ -226,26 +257,36 @@ class AuthMigrationsTest {
             UUID user = user("ACTIF", FAKE_HASH);
             UUID admin = user("ACTIF", FAKE_HASH);
             UUID grant = queryUuid(
-                "INSERT INTO user_role (user_id, role_code, granted_by) VALUES (?, 'TUTEUR', ?) RETURNING id", user, admin);
-            assertRejected(UNIQUE_VIOLATION, () -> exec(
-                "INSERT INTO user_role (user_id, role_code, granted_by) VALUES (?, 'TUTEUR', ?)", user, admin));
+                    "INSERT INTO user_role (user_id, role_code, granted_by) VALUES (?, 'TUTEUR', ?) RETURNING id",
+                    user,
+                    admin);
+            assertRejected(
+                    UNIQUE_VIOLATION,
+                    () -> exec(
+                            "INSERT INTO user_role (user_id, role_code, granted_by) VALUES (?, 'TUTEUR', ?)",
+                            user,
+                            admin));
             exec("UPDATE user_role SET revoked_at = now(), revoked_by = ? WHERE id = ?", admin, grant);
             assertThatCode(() -> exec(
-                "INSERT INTO user_role (user_id, role_code, granted_by) VALUES (?, 'TUTEUR', ?)", user, admin))
-                .doesNotThrowAnyException();
+                            "INSERT INTO user_role (user_id, role_code, granted_by) VALUES (?, 'TUTEUR', ?)",
+                            user,
+                            admin))
+                    .doesNotThrowAnyException();
         }
 
         @Test
         void unRoleInconnuEstRefuse() throws SQLException {
             UUID user = user("ACTIF", FAKE_HASH);
-            assertRejected(FOREIGN_KEY_VIOLATION, () -> exec(
-                "INSERT INTO user_role (user_id, role_code) VALUES (?, 'VALIDATEUR')", user));
+            assertRejected(
+                    FOREIGN_KEY_VIOLATION,
+                    () -> exec("INSERT INTO user_role (user_id, role_code) VALUES (?, 'VALIDATEUR')", user));
         }
 
         @Test
         void rg20UnRetraitDeRolePorteSonAuteur() throws SQLException {
             UUID user = user("ACTIF", FAKE_HASH);
-            UUID grant = queryUuid("INSERT INTO user_role (user_id, role_code) VALUES (?, 'EXPERT') RETURNING id", user);
+            UUID grant =
+                    queryUuid("INSERT INTO user_role (user_id, role_code) VALUES (?, 'EXPERT') RETURNING id", user);
             assertRejected(CHECK_VIOLATION, () -> exec("UPDATE user_role SET revoked_at = now() WHERE id = ?", grant));
         }
     }
@@ -284,7 +325,8 @@ class AuthMigrationsTest {
             assertRejected(UNIQUE_VIOLATION, () -> tutor(user("ACTIF", FAKE_HASH), apprentice, admin));
             // Changer de tuteur : d'abord clore la relation en place, puis rattacher le nouveau (RG-26).
             exec("UPDATE tutorship SET end_at = now(), closed_by = ? WHERE id = ?", admin, tutorship);
-            assertThatCode(() -> tutor(user("ACTIF", FAKE_HASH), apprentice, admin)).doesNotThrowAnyException();
+            assertThatCode(() -> tutor(user("ACTIF", FAKE_HASH), apprentice, admin))
+                    .doesNotThrowAnyException();
         }
 
         @Test
@@ -322,7 +364,8 @@ class AuthMigrationsTest {
                 }
                 assertRejected(INSUFFICIENT_PRIVILEGE, () -> exec(app, "TRUNCATE app_user CASCADE"));
             }
-            assertThat(queryString("SELECT status FROM app_user WHERE id = ?", user)).isEqualTo("ACTIF");
+            assertThat(queryString("SELECT status FROM app_user WHERE id = ?", user))
+                    .isEqualTo("ACTIF");
         }
 
         @Test
@@ -334,7 +377,8 @@ class AuthMigrationsTest {
                 exec(app, "DELETE FROM oauth2_authorization WHERE principal_name = 'inexistant'");
                 exec(app, "DELETE FROM oauth2_authorization_consent WHERE principal_name = 'inexistant'");
             }
-            assertThat(queryString("SELECT count(*) FROM one_time_token WHERE user_id = ?", user)).isEqualTo("0");
+            assertThat(queryString("SELECT count(*) FROM one_time_token WHERE user_id = ?", user))
+                    .isEqualTo("0");
         }
 
         @Test
@@ -351,8 +395,9 @@ class AuthMigrationsTest {
         @Test
         void leServiceNeModifieNiLesRolesNiLeSchema() throws SQLException {
             try (Connection app = db.asApplication()) {
-                assertRejected(INSUFFICIENT_PRIVILEGE, () -> exec(app,
-                    "INSERT INTO role (code, label) VALUES ('SUPER_ADMIN', 'Super')"));
+                assertRejected(
+                        INSUFFICIENT_PRIVILEGE,
+                        () -> exec(app, "INSERT INTO role (code, label) VALUES ('SUPER_ADMIN', 'Super')"));
                 assertRejected(INSUFFICIENT_PRIVILEGE, () -> exec(app, "UPDATE role SET label = 'x'"));
                 assertRejected(INSUFFICIENT_PRIVILEGE, () -> exec(app, "CREATE TABLE intrusion (id int)"));
                 assertRejected(INSUFFICIENT_PRIVILEGE, () -> exec(app, "SELECT * FROM flyway_schema_history"));
@@ -382,8 +427,7 @@ class AuthMigrationsTest {
 
     private static UUID tutor(UUID tutor, UUID apprentice, UUID admin) throws SQLException {
         return queryUuid("""
-                INSERT INTO tutorship (tutor_id, apprentice_id, created_by) VALUES (?, ?, ?) RETURNING id""",
-            tutor, apprentice, admin);
+                INSERT INTO tutorship (tutor_id, apprentice_id, created_by) VALUES (?, ?, ?) RETURNING id""", tutor, apprentice, admin);
     }
 
     // ============================================================== outils JDBC
@@ -395,15 +439,15 @@ class AuthMigrationsTest {
 
     private static void assertRejected(String sqlState, SqlAction action) {
         assertThatThrownBy(action::run)
-            .isInstanceOf(SQLException.class)
-            .satisfies((ex) -> assertThat(((SQLException) ex).getSQLState())
-                .as("SQLSTATE attendu %s, message : %s", sqlState, ex.getMessage())
-                .isEqualTo(sqlState));
+                .isInstanceOf(SQLException.class)
+                .satisfies((ex) -> assertThat(((SQLException) ex).getSQLState())
+                        .as("SQLSTATE attendu %s, message : %s", sqlState, ex.getMessage())
+                        .isEqualTo(sqlState));
     }
 
     private static Set<String> checkValues(String constraint) throws SQLException {
-        String definition = queryString(
-            "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = ?", constraint);
+        String definition =
+                queryString("SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = ?", constraint);
         assertThat(definition).as("contrainte %s", constraint).isNotNull();
         Set<String> values = new LinkedHashSet<>();
         Matcher matcher = Pattern.compile("'([^']*)'").matcher(definition);
@@ -432,21 +476,24 @@ class AuthMigrationsTest {
     }
 
     private static UUID queryUuid(Connection connection, String sql, Object... params) throws SQLException {
-        try (PreparedStatement statement = prepare(connection, sql, params); ResultSet rows = statement.executeQuery()) {
+        try (PreparedStatement statement = prepare(connection, sql, params);
+                ResultSet rows = statement.executeQuery()) {
             rows.next();
             return rows.getObject(1, UUID.class);
         }
     }
 
     private static String queryString(String sql, Object... params) throws SQLException {
-        try (Connection owner = db.asOwner(); PreparedStatement statement = prepare(owner, sql, params);
+        try (Connection owner = db.asOwner();
+                PreparedStatement statement = prepare(owner, sql, params);
                 ResultSet rows = statement.executeQuery()) {
             return rows.next() ? rows.getString(1) : null;
         }
     }
 
     private static List<String> queryStrings(String sql) throws SQLException {
-        try (Connection owner = db.asOwner(); PreparedStatement statement = owner.prepareStatement(sql);
+        try (Connection owner = db.asOwner();
+                PreparedStatement statement = owner.prepareStatement(sql);
                 ResultSet rows = statement.executeQuery()) {
             List<String> values = new ArrayList<>();
             while (rows.next()) {

@@ -9,7 +9,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Stream;
-
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.configuration.FluentConfiguration;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -33,14 +32,14 @@ public final class TestPostgres {
 
     /** Premier administrateur des tests : adresse fictive, mot de passe tiré au hasard à chaque exécution. */
     public static final String ADMIN_EMAIL = "admin@exemple.test";
+
     public static final String ADMIN_PASSWORD = UUID.randomUUID().toString();
 
     private static final String EXTERNAL_URL = System.getenv("BSF_TEST_POSTGRES_URL");
 
     private static PostgreSQLContainer container;
 
-    private TestPostgres() {
-    }
+    private TestPostgres() {}
 
     /** Une base vide, son propriétaire (le compte de migration) et un compte applicatif aux droits restreints. */
     public record Database(String url, String ownerUser, String ownerPassword, String appUser, String appPassword)
@@ -60,19 +59,21 @@ public final class TestPostgres {
          */
         public String[] applicationArguments(String... others) {
             Map<String, String> arguments = new LinkedHashMap<>();
-            Stream.concat(Stream.of(
-                    "--server.port=0",
-                    "--bsf.env-file=target/aucun-env-pour-les-tests",
-                    "--DB_URL=" + url,
-                    "--DB_USER=" + appUser,
-                    "--DB_PASSWORD=" + appPassword,
-                    "--DB_MIGRATION_USER=" + ownerUser,
-                    "--DB_MIGRATION_PASSWORD=" + ownerPassword,
-                    "--BSF_DEV_PASSWORD=",
-                    "--ADMIN_INITIAL_EMAIL=" + ADMIN_EMAIL,
-                    "--ADMIN_INITIAL_PASSWORD=" + ADMIN_PASSWORD), Stream.of(others))
-                // Le dernier gagne : Spring réunirait deux valeurs du même argument par une virgule.
-                .forEach((argument) -> arguments.put(argument.substring(0, argument.indexOf('=')), argument));
+            Stream.concat(
+                            Stream.of(
+                                    "--server.port=0",
+                                    "--bsf.env-file=target/aucun-env-pour-les-tests",
+                                    "--DB_URL=" + url,
+                                    "--DB_USER=" + appUser,
+                                    "--DB_PASSWORD=" + appPassword,
+                                    "--DB_MIGRATION_USER=" + ownerUser,
+                                    "--DB_MIGRATION_PASSWORD=" + ownerPassword,
+                                    "--BSF_DEV_PASSWORD=",
+                                    "--ADMIN_INITIAL_EMAIL=" + ADMIN_EMAIL,
+                                    "--ADMIN_INITIAL_PASSWORD=" + ADMIN_PASSWORD),
+                            Stream.of(others))
+                    // Le dernier gagne : Spring réunirait deux valeurs du même argument par une virgule.
+                    .forEach((argument) -> arguments.put(argument.substring(0, argument.indexOf('=')), argument));
             return arguments.values().toArray(String[]::new);
         }
 
@@ -88,16 +89,17 @@ public final class TestPostgres {
 
         private FluentConfiguration configuration() {
             return Flyway.configure()
-                .dataSource(url, ownerUser, ownerPassword)
-                .locations("classpath:db/migration")
-                .placeholders(Map.of("appRole", appUser))
-                .cleanDisabled(true);
+                    .dataSource(url, ownerUser, ownerPassword)
+                    .locations("classpath:db/migration")
+                    .placeholders(Map.of("appRole", appUser))
+                    .cleanDisabled(true);
         }
 
         @Override
         public void close() throws SQLException {
             String name = url.substring(url.lastIndexOf('/') + 1);
-            try (Connection admin = admin(); Statement sql = admin.createStatement()) {
+            try (Connection admin = admin();
+                    Statement sql = admin.createStatement()) {
                 sql.execute("DROP DATABASE IF EXISTS " + name + " WITH (FORCE)");
                 sql.execute("DROP ROLE IF EXISTS " + appUser);
             }
@@ -105,11 +107,13 @@ public final class TestPostgres {
     }
 
     public static synchronized Database newDatabase() throws SQLException {
-        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 12).toLowerCase(Locale.ROOT);
+        String suffix =
+                UUID.randomUUID().toString().replace("-", "").substring(0, 12).toLowerCase(Locale.ROOT);
         String name = "bsf_test_" + suffix;
         String appUser = "bsf_app_" + suffix;
         String appPassword = UUID.randomUUID().toString();
-        try (Connection admin = admin(); Statement sql = admin.createStatement()) {
+        try (Connection admin = admin();
+                Statement sql = admin.createStatement()) {
             sql.execute("CREATE DATABASE " + name);
             sql.execute("CREATE ROLE " + appUser + " LOGIN PASSWORD '" + appPassword + "'");
         }

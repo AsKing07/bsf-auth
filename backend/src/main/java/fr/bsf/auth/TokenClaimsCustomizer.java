@@ -1,11 +1,9 @@
 package fr.bsf.auth;
 
-import java.util.ArrayList;
-import java.util.UUID;
-
 import fr.bsf.auth.user.BsfUser;
 import fr.bsf.auth.user.UserDirectory;
-
+import java.util.ArrayList;
+import java.util.UUID;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
 import org.springframework.security.oauth2.core.oidc.endpoint.OidcParameterNames;
@@ -41,20 +39,19 @@ public class TokenClaimsCustomizer implements OAuth2TokenCustomizer<JwtEncodingC
         }
         // Relu à chaque jeton : les rôles sont ceux du moment (RG-20), et un compte désactivé depuis sa connexion
         // n'en obtient plus, même si sa session est encore ouverte.
-        BsfUser user = directory.findById(UUID.fromString(context.getPrincipal().getName()))
-            .filter(BsfUser::canSignIn)
-            .orElseThrow(() -> new OAuth2AuthenticationException(OAuth2ErrorCodes.INVALID_GRANT));
+        BsfUser user = directory
+                .findById(UUID.fromString(context.getPrincipal().getName()))
+                .filter(BsfUser::canSignIn)
+                .orElseThrow(() -> new OAuth2AuthenticationException(OAuth2ErrorCodes.INVALID_GRANT));
         context.getClaims()
-            .subject(user.id().toString())
-            .claim("email", user.email())
-            // ArrayList, et non la liste immuable : les claims sont relus depuis la base, et Spring Security
-            // n'accepte d'y relire que des types connus.
-            .claim("roles", new ArrayList<>(user.roles()));
+                .subject(user.id().toString())
+                .claim("email", user.email())
+                // ArrayList, et non la liste immuable : les claims sont relus depuis la base, et Spring Security
+                // n'accepte d'y relire que des types connus.
+                .claim("roles", new ArrayList<>(user.roles()));
         // Portée « profile » : prénom et nom, claims standard d'OpenID Connect, pour l'affichage (id_token seulement).
         if (ID_TOKEN.equals(type) && context.getAuthorizedScopes().contains("profile")) {
-            context.getClaims()
-                .claim("given_name", user.firstName())
-                .claim("family_name", user.lastName());
+            context.getClaims().claim("given_name", user.firstName()).claim("family_name", user.lastName());
         }
     }
 }

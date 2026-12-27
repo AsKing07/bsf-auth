@@ -12,8 +12,8 @@ public record ApiError(Instant timestamp, int status, String code, String messag
     /** Sérialisation sans dépendre de Jackson : utilisée par les filtres de sécurité (401, 403). */
     public String toJson() {
         return "{\"timestamp\":\"" + timestamp + "\",\"status\":" + status
-            + ",\"code\":\"" + escape(code) + "\",\"message\":\"" + escape(message)
-            + "\",\"path\":\"" + escape(path) + "\"}";
+                + ",\"code\":\"" + escape(code) + "\",\"message\":\"" + escape(message)
+                + "\",\"path\":\"" + escape(path) + "\"}";
     }
 
     private static String escape(String value) {

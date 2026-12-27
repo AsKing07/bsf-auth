@@ -11,6 +11,8 @@ import static fr.bsf.auth.startup.DevAccounts.FANNY;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.nimbusds.jose.jwk.JWKSet;
+import fr.bsf.auth.db.TestPostgres;
 import java.net.CookieManager;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -28,15 +30,9 @@ import java.util.Base64;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-
-import com.nimbusds.jose.jwk.JWKSet;
-
-import fr.bsf.auth.db.TestPostgres;
-
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-
 import org.springframework.boot.SpringApplication;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -64,7 +60,7 @@ class OidcFlowTest {
     private static final String CLAIRE_EMAIL = "claire.durand@exemple.test";
     private static final String PASSWORD_PATH = "/api/v1/me/password";
     private static final Pattern UUID_V4 =
-        Pattern.compile("[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}");
+            Pattern.compile("[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}");
 
     private static final String PASSWORD = UUID.randomUUID().toString();
     private static final Pattern CSRF = Pattern.compile("<input[^>]*name=\"_csrf\"[^>]*value=\"([^\"]+)\"");
@@ -77,7 +73,7 @@ class OidcFlowTest {
     static void startServer() throws Exception {
         db = TestPostgres.newDatabase();
         context = new SpringApplication(BsfAuthApplication.class)
-            .run(db.applicationArguments("--bsf.dev.password=" + PASSWORD));
+                .run(db.applicationArguments("--bsf.dev.password=" + PASSWORD));
         base = "http://127.0.0.1:" + context.getEnvironment().getProperty("local.server.port");
     }
 
@@ -113,7 +109,8 @@ class OidcFlowTest {
         String idToken = jsonString(tokens.body(), "id_token");
 
         // 3a. Validation par un décodeur qui va chercher la clé sur l'endpoint JWKS.
-        NimbusJwtDecoder viaJwks = NimbusJwtDecoder.withJwkSetUri(base + JWKS_PATH).build();
+        NimbusJwtDecoder viaJwks =
+                NimbusJwtDecoder.withJwkSetUri(base + JWKS_PATH).build();
         viaJwks.setJwtValidator(JwtValidators.createDefaultWithIssuer(base));
         Jwt jwt = viaJwks.decode(accessToken);
 
@@ -126,7 +123,9 @@ class OidcFlowTest {
         //     C'est ce que feront le Référentiel et le Passeport (D-019, point de panne unique évité).
         JWKSet published = JWKSet.parse(get(newBrowser(), base + JWKS_PATH).body());
         assertThat(published.getKeys()).hasSize(1);
-        assertThat(published.getKeys().get(0).isPrivate()).as("la clé privée ne doit jamais être publiée").isFalse();
+        assertThat(published.getKeys().get(0).isPrivate())
+                .as("la clé privée ne doit jamais être publiée")
+                .isFalse();
         RSAPublicKey publicKey = published.getKeys().get(0).toRSAKey().toRSAPublicKey();
         JwtDecoder offline = NimbusJwtDecoder.withPublicKey(publicKey).build();
         assertThat(offline.decode(accessToken).getSubject()).isEqualTo(ALICE.toString());
@@ -136,10 +135,13 @@ class OidcFlowTest {
 
     @Test
     void leJetonDAccesPorteUuidEmailEtRolesSansPrefixe() throws Exception {
-        Jwt jwt = decodeViaJwks(tokensFor(ALICE_EMAIL, PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI).access());
+        Jwt jwt = decodeViaJwks(
+                tokensFor(ALICE_EMAIL, PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI).access());
 
-        assertThat(jwt.getSubject()).as("sub = UUID v4 (RG-23), jamais l'adresse de connexion")
-            .isEqualTo(ALICE.toString()).matches(UUID_V4);
+        assertThat(jwt.getSubject())
+                .as("sub = UUID v4 (RG-23), jamais l'adresse de connexion")
+                .isEqualTo(ALICE.toString())
+                .matches(UUID_V4);
         assertThat(jwt.getClaimAsString("email")).isEqualTo(ALICE_EMAIL);
         assertThat(jwt.getClaimAsStringList("roles")).containsExactly("ALTERNANT");
     }
@@ -147,7 +149,8 @@ class OidcFlowTest {
     @Test
     void lIdTokenPorteAussiUuidEmailEtRoles() throws Exception {
         // D-043 : les rôles figurent aussi dans l'id_token, pour l'affichage côté navigateur.
-        Jwt idToken = decodeViaJwks(tokensFor(ALICE_EMAIL, PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI).id());
+        Jwt idToken = decodeViaJwks(
+                tokensFor(ALICE_EMAIL, PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI).id());
 
         assertThat(idToken.getSubject()).isEqualTo(ALICE.toString());
         assertThat(idToken.getClaimAsString("email")).isEqualTo(ALICE_EMAIL);
@@ -155,25 +158,28 @@ class OidcFlowTest {
         // Portée « profile » : prénom et nom pour l'affichage ; jamais dans le jeton d'accès.
         assertThat(idToken.getClaimAsString("given_name")).isEqualTo("Alice");
         assertThat(idToken.getClaimAsString("family_name")).isEqualTo("Martin");
-        Jwt access = decodeViaJwks(tokensFor(ALICE_EMAIL, PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI).access());
+        Jwt access = decodeViaJwks(
+                tokensFor(ALICE_EMAIL, PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI).access());
         assertThat(access.getClaims()).doesNotContainKeys("given_name", "family_name");
     }
 
     @Test
     void unUtilisateurAPlusieursRolesLesRetrouveTous() throws Exception {
-        Jwt jwt = decodeViaJwks(
-            tokensFor("fanny.moreau@exemple.test", PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI).access());
+        Jwt jwt = decodeViaJwks(tokensFor("fanny.moreau@exemple.test", PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI)
+                .access());
         assertThat(jwt.getSubject()).isEqualTo(FANNY.toString());
         assertThat(jwt.getClaimAsStringList("roles"))
-            .containsExactlyInAnyOrder("RESPONSABLE_PEDAGOGIQUE", "PORTEUR")
-            .noneMatch((role) -> role.startsWith("ROLE_"));
+                .containsExactlyInAnyOrder("RESPONSABLE_PEDAGOGIQUE", "PORTEUR")
+                .noneMatch((role) -> role.startsWith("ROLE_"));
     }
 
     @Test
     void unAutreProduitVerifieLeJetonSansVerifierLAudience() throws Exception {
         // D-042 : le Passeport accepte un jeton émis pour le Portail. Il vérifie signature, émetteur, expiration.
-        String forPortail = tokensFor(ALICE_EMAIL, PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI).access();
-        NimbusJwtDecoder passeport = NimbusJwtDecoder.withJwkSetUri(base + JWKS_PATH).build();
+        String forPortail =
+                tokensFor(ALICE_EMAIL, PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI).access();
+        NimbusJwtDecoder passeport =
+                NimbusJwtDecoder.withJwkSetUri(base + JWKS_PATH).build();
         passeport.setJwtValidator(JwtValidators.createDefaultWithIssuer(base));
 
         Jwt jwt = passeport.decode(forPortail);
@@ -183,11 +189,13 @@ class OidcFlowTest {
 
     @Test
     void unJetonExpireEstRefuseParUnAutreProduit() throws Exception {
-        String accessToken = tokensFor(ALICE_EMAIL, PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI).access();
+        String accessToken =
+                tokensFor(ALICE_EMAIL, PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI).access();
         // On avance l'horloge du vérificateur d'un jour : le jeton est alors expiré.
         JwtTimestampValidator tomorrow = new JwtTimestampValidator(Duration.ZERO);
         tomorrow.setClock(Clock.offset(Clock.systemUTC(), Duration.ofDays(1)));
-        NimbusJwtDecoder verifier = NimbusJwtDecoder.withJwkSetUri(base + JWKS_PATH).build();
+        NimbusJwtDecoder verifier =
+                NimbusJwtDecoder.withJwkSetUri(base + JWKS_PATH).build();
         verifier.setJwtValidator(tomorrow);
 
         assertThatThrownBy(() -> verifier.decode(accessToken)).isInstanceOf(JwtException.class);
@@ -195,8 +203,10 @@ class OidcFlowTest {
 
     @Test
     void unJetonDUnAutreEmetteurEstRefuse() throws Exception {
-        String accessToken = tokensFor(ALICE_EMAIL, PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI).access();
-        NimbusJwtDecoder verifier = NimbusJwtDecoder.withJwkSetUri(base + JWKS_PATH).build();
+        String accessToken =
+                tokensFor(ALICE_EMAIL, PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI).access();
+        NimbusJwtDecoder verifier =
+                NimbusJwtDecoder.withJwkSetUri(base + JWKS_PATH).build();
         verifier.setJwtValidator(JwtValidators.createDefaultWithIssuer("http://autre-emetteur.exemple.test"));
 
         assertThatThrownBy(() -> verifier.decode(accessToken)).isInstanceOf(JwtException.class);
@@ -205,9 +215,11 @@ class OidcFlowTest {
     @Test
     void unCompteDesactiveAvecLeBonMotDePasseVoitAccesImpossibleSansJeton() throws Exception {
         HttpClient browser = newBrowser();
-        String afterLogin = submitLogin(browser,
-            authorizeUrl(PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI, Pkce.generate().challenge(), "s"),
-            BRUNO_EMAIL_DESACTIVE);
+        String afterLogin = submitLogin(
+                browser,
+                authorizeUrl(
+                        PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI, Pkce.generate().challenge(), "s"),
+                BRUNO_EMAIL_DESACTIVE);
         assertThat(afterLogin).endsWith("/login?desactive").doesNotContain("code=");
         String page = get(browser, resolve(afterLogin).toString()).body();
         assertThat(page).contains("<h1>Accès impossible</h1>", "contactez un administrateur", "Retour à la connexion");
@@ -216,8 +228,10 @@ class OidcFlowTest {
     @Test
     void unCompteDesactiveAvecUnMauvaisMotDePasseNeSeDistinguePasDUnCompteInconnu() throws Exception {
         // Le mot de passe est vérifié avant l'état du compte : sans lui, rien ne révèle qu'un compte existe.
-        String authorize = authorizeUrl(PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI, Pkce.generate().challenge(), "s");
-        String disabledWrongPassword = submitLogin(newBrowser(), authorize, BRUNO_EMAIL_DESACTIVE, "pas-le-bon-mot-de-passe");
+        String authorize = authorizeUrl(
+                PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI, Pkce.generate().challenge(), "s");
+        String disabledWrongPassword =
+                submitLogin(newBrowser(), authorize, BRUNO_EMAIL_DESACTIVE, "pas-le-bon-mot-de-passe");
         String unknown = submitLogin(newBrowser(), authorize, "personne@exemple.test", "pas-le-bon-mot-de-passe");
         String knownWrongPassword = submitLogin(newBrowser(), authorize, ALICE_EMAIL, "pas-le-bon-mot-de-passe");
         assertThat(disabledWrongPassword).endsWith("/login?error");
@@ -232,11 +246,18 @@ class OidcFlowTest {
         for (String origin : new String[] {"http://localhost:4200", "http://localhost:4201"}) {
             HttpResponse<String> preflight = preflight(base + "/oauth2/token", origin, "POST");
             assertThat(preflight.statusCode()).as(origin).isEqualTo(200);
-            assertThat(preflight.headers().firstValue("Access-Control-Allow-Origin")).hasValue(origin);
-            assertThat(preflight.headers().firstValue("Access-Control-Allow-Credentials")).isEmpty();
+            assertThat(preflight.headers().firstValue("Access-Control-Allow-Origin"))
+                    .hasValue(origin);
+            assertThat(preflight.headers().firstValue("Access-Control-Allow-Credentials"))
+                    .isEmpty();
         }
-        HttpResponse<String> jwks = newBrowser().send(HttpRequest.newBuilder(URI.create(base + JWKS_PATH))
-            .header("Origin", "http://localhost:4201").GET().build(), HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> jwks = newBrowser()
+                .send(
+                        HttpRequest.newBuilder(URI.create(base + JWKS_PATH))
+                                .header("Origin", "http://localhost:4201")
+                                .GET()
+                                .build(),
+                        HttpResponse.BodyHandlers.ofString());
         assertThat(jwks.headers().firstValue("Access-Control-Allow-Origin")).hasValue("http://localhost:4201");
     }
 
@@ -244,15 +265,17 @@ class OidcFlowTest {
     void uneOrigineInconnueEstRefusee() throws Exception {
         HttpResponse<String> preflight = preflight(base + "/oauth2/token", "http://site-inconnu.exemple.test", "POST");
         assertThat(preflight.statusCode()).isEqualTo(403);
-        assertThat(preflight.headers().firstValue("Access-Control-Allow-Origin")).isEmpty();
+        assertThat(preflight.headers().firstValue("Access-Control-Allow-Origin"))
+                .isEmpty();
     }
 
     private static HttpResponse<String> preflight(String url, String origin, String method) throws Exception {
         HttpRequest request = HttpRequest.newBuilder(URI.create(url))
-            .header("Origin", origin)
-            .header("Access-Control-Request-Method", method)
-            .header("Access-Control-Request-Headers", "content-type")
-            .method("OPTIONS", HttpRequest.BodyPublishers.noBody()).build();
+                .header("Origin", origin)
+                .header("Access-Control-Request-Method", method)
+                .header("Access-Control-Request-Headers", "content-type")
+                .method("OPTIONS", HttpRequest.BodyPublishers.noBody())
+                .build();
         return newBrowser().send(request, HttpResponse.BodyHandlers.ofString());
     }
 
@@ -262,16 +285,24 @@ class OidcFlowTest {
     void laPageDeConnexionSuitLaMaquette() throws Exception {
         HttpResponse<String> response = get(newBrowser(), base + "/login");
         assertThat(response.statusCode()).isEqualTo(200);
-        assertThat(response.body()).contains("<html lang=\"fr\"", "<h1>Connexion</h1>", "B-School Factory",
-            "<label for=\"username\">Adresse e-mail</label>", "<label for=\"password\">Mot de passe</label>",
-            "autocomplete=\"current-password\"", "Se connecter", "/css/bsf-auth.css")
-            .doesNotContain("Please sign in", "role=\"alert\"");
+        assertThat(response.body())
+                .contains(
+                        "<html lang=\"fr\"",
+                        "<h1>Connexion</h1>",
+                        "B-School Factory",
+                        "<label for=\"username\">Adresse e-mail</label>",
+                        "<label for=\"password\">Mot de passe</label>",
+                        "autocomplete=\"current-password\"",
+                        "Se connecter",
+                        "/css/bsf-auth.css")
+                .doesNotContain("Please sign in", "role=\"alert\"");
     }
 
     @Test
     void leLienMotDePasseOublieEstAfficheMaisInactif() throws Exception {
         String page = get(newBrowser(), base + "/login").body();
-        Matcher link = Pattern.compile("<a[^>]*id=\"lien-mot-de-passe-oublie\"[^>]*>").matcher(page);
+        Matcher link =
+                Pattern.compile("<a[^>]*id=\"lien-mot-de-passe-oublie\"[^>]*>").matcher(page);
         assertThat(link.find()).as("lien présent, comme dans la maquette").isTrue();
         assertThat(link.group()).contains("aria-disabled=\"true\"").doesNotContain("href");
         assertThat(page).contains("Mot de passe oublié ?");
@@ -279,8 +310,13 @@ class OidcFlowTest {
 
     @Test
     void lesRessourcesDeLaPageSontPubliques() throws Exception {
-        for (String path : new String[] {"/css/bsf-auth.css", "/img/logo-symbole.svg", "/js/connexion.js",
-                "/fonts/noto-sans-latin-400-normal.woff2", "/fonts/barlow-latin-600-normal.woff2"}) {
+        for (String path : new String[] {
+            "/css/bsf-auth.css",
+            "/img/logo-symbole.svg",
+            "/js/connexion.js",
+            "/fonts/noto-sans-latin-400-normal.woff2",
+            "/fonts/barlow-latin-600-normal.woff2"
+        }) {
             assertThat(get(newBrowser(), base + path).statusCode()).as(path).isEqualTo(200);
         }
     }
@@ -288,18 +324,23 @@ class OidcFlowTest {
     @Test
     void apresUnEchecLeMessageEstNeutreEtLAdresseResteSaisie() throws Exception {
         HttpClient browser = newBrowser();
-        String authorize = authorizeUrl(PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI, Pkce.generate().challenge(), "s");
+        String authorize = authorizeUrl(
+                PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI, Pkce.generate().challenge(), "s");
         String afterLogin = submitLogin(browser, authorize, ALICE_EMAIL, "pas-le-bon-mot-de-passe");
         String page = get(browser, resolve(afterLogin).toString()).body();
-        assertThat(page).contains("role=\"alert\"",
-            "Adresse e-mail ou mot de passe incorrect. Vérifiez votre saisie et réessayez.",
-            "value=\"" + ALICE_EMAIL + "\"", "aria-describedby=\"erreur-connexion\"");
+        assertThat(page)
+                .contains(
+                        "role=\"alert\"",
+                        "Adresse e-mail ou mot de passe incorrect. Vérifiez votre saisie et réessayez.",
+                        "value=\"" + ALICE_EMAIL + "\"",
+                        "aria-describedby=\"erreur-connexion\"");
     }
 
     @Test
     void lAdresseReafficheeEstEchappee() throws Exception {
         HttpClient browser = newBrowser();
-        String authorize = authorizeUrl(PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI, Pkce.generate().challenge(), "s");
+        String authorize = authorizeUrl(
+                PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI, Pkce.generate().challenge(), "s");
         String afterLogin = submitLogin(browser, authorize, "\"><script>alert(1)</script>", "x");
         String page = get(browser, resolve(afterLogin).toString()).body();
         assertThat(page).doesNotContain("<script>alert(1)</script>").contains("&lt;script&gt;");
@@ -317,8 +358,10 @@ class OidcFlowTest {
         String page = get(browser, base + "/login").body();
         Matcher csrf = CSRF.matcher(page);
         assertThat(csrf.find()).isTrue();
-        String afterLogin = location(post(browser, base + "/login",
-            "username=" + enc(ALICE_EMAIL) + "&password=" + enc(PASSWORD) + "&_csrf=" + enc(csrf.group(1))));
+        String afterLogin = location(post(
+                browser,
+                base + "/login",
+                "username=" + enc(ALICE_EMAIL) + "&password=" + enc(PASSWORD) + "&_csrf=" + enc(csrf.group(1))));
         String redirect = location(get(browser, resolve(afterLogin).toString()));
         assertThat(redirect).startsWith(PASSEPORT_REDIRECT_URI).contains("code=");
         assertThat(queryParam(redirect, "state")).isEqualTo("reprise");
@@ -327,8 +370,13 @@ class OidcFlowTest {
     @Test
     void enArrivantDuPasseportLaPageDitDOuVientLUtilisateur() throws Exception {
         HttpClient browser = newBrowser();
-        String loginPage = location(get(browser,
-            authorizeUrl(PASSEPORT_CLIENT_ID, PASSEPORT_REDIRECT_URI, Pkce.generate().challenge(), "s")));
+        String loginPage = location(get(
+                browser,
+                authorizeUrl(
+                        PASSEPORT_CLIENT_ID,
+                        PASSEPORT_REDIRECT_URI,
+                        Pkce.generate().challenge(),
+                        "s")));
         String page = get(browser, resolve(loginPage).toString()).body();
         assertThat(page).contains("Vous avez été redirigé depuis le Passeport digital.");
         // Sans flux OIDC en cours, pas d'encadré.
@@ -342,30 +390,40 @@ class OidcFlowTest {
         HttpResponse<String> response = put(null, "{\"currentPassword\":\"x\",\"newPassword\":\"y\"}");
         assertThat(response.statusCode()).isEqualTo(401);
         assertThat(response.headers().firstValue("Content-Type").orElse("")).startsWith("application/json");
-        assertThat(response.body()).contains("\"code\":\"NON_AUTHENTIFIE\"", "\"path\":\"" + PASSWORD_PATH + "\"",
-            "\"status\":401", "\"timestamp\"");
+        assertThat(response.body())
+                .contains(
+                        "\"code\":\"NON_AUTHENTIFIE\"",
+                        "\"path\":\"" + PASSWORD_PATH + "\"",
+                        "\"status\":401",
+                        "\"timestamp\"");
     }
 
     @Test
     void unJetonFalsifieEstRefuseParLApi() throws Exception {
-        String token = tokensFor(CLAIRE_EMAIL, PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI).access();
+        String token =
+                tokensFor(CLAIRE_EMAIL, PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI).access();
         String tampered = token.substring(0, token.length() - 4) + (token.endsWith("AAAA") ? "BBBB" : "AAAA");
-        assertThat(put(tampered, body(PASSWORD, "un-nouveau-mot-de-passe")).statusCode()).isEqualTo(401);
+        assertThat(put(tampered, body(PASSWORD, "un-nouveau-mot-de-passe")).statusCode())
+                .isEqualTo(401);
     }
 
     @Test
     void unAncienMotDePasseFauxEstRefuseEtRienNeChange() throws Exception {
-        String token = tokensFor(CLAIRE_EMAIL, PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI).access();
+        String token =
+                tokensFor(CLAIRE_EMAIL, PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI).access();
         HttpResponse<String> response = put(token, body("pas-le-bon-mot-de-passe", "un-nouveau-mot-de-passe"));
         assertThat(response.statusCode()).isEqualTo(400);
         assertThat(response.body()).contains("\"code\":\"MOT_DE_PASSE_INCORRECT\"");
         // Le mot de passe d'origine fonctionne toujours.
-        assertThat(tokensFor(CLAIRE_EMAIL, PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI).access()).isNotBlank();
+        assertThat(tokensFor(CLAIRE_EMAIL, PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI)
+                        .access())
+                .isNotBlank();
     }
 
     @Test
     void unNouveauMotDePasseTropCourtOuIdentiqueEstRefuse() throws Exception {
-        String token = tokensFor(CLAIRE_EMAIL, PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI).access();
+        String token =
+                tokensFor(CLAIRE_EMAIL, PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI).access();
         HttpResponse<String> tooShort = put(token, body(PASSWORD, "court"));
         assertThat(tooShort.statusCode()).isEqualTo(400);
         assertThat(tooShort.body()).contains("\"code\":\"MOT_DE_PASSE_NON_CONFORME\"");
@@ -376,7 +434,8 @@ class OidcFlowTest {
 
     @Test
     void unCorpsIllisibleRenvoie400() throws Exception {
-        String token = tokensFor(CLAIRE_EMAIL, PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI).access();
+        String token =
+                tokensFor(CLAIRE_EMAIL, PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI).access();
         HttpResponse<String> response = put(token, "{pas du json");
         assertThat(response.statusCode()).isEqualTo(400);
         assertThat(response.body()).contains("\"code\":\"REQUETE_INVALIDE\"");
@@ -385,21 +444,31 @@ class OidcFlowTest {
     @Test
     void apresUnChangementReussiSeulLeNouveauMotDePasseEtLesNouveauxJetonsFonctionnent() throws Exception {
         String newPassword = "nouveau-" + UUID.randomUUID();
-        String oldToken = tokensFor(HUGO_EMAIL, PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI).access();
+        String oldToken =
+                tokensFor(HUGO_EMAIL, PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI).access();
         Thread.sleep(1_100); // iat est à la seconde : le changement doit tomber dans une seconde postérieure
 
         assertThat(put(oldToken, body(PASSWORD, newPassword)).statusCode()).isEqualTo(204);
 
         // 1. Le jeton émis avant le changement est refusé par l'API de bsf-auth.
-        assertThat(put(oldToken, body(newPassword, "encore-un-autre-mot-de-passe")).statusCode()).isEqualTo(401);
+        assertThat(put(oldToken, body(newPassword, "encore-un-autre-mot-de-passe"))
+                        .statusCode())
+                .isEqualTo(401);
         // 2. L'ancien mot de passe ne permet plus de se connecter.
-        String refused = submitLogin(newBrowser(),
-            authorizeUrl(PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI, Pkce.generate().challenge(), "s"), HUGO_EMAIL, PASSWORD);
+        String refused = submitLogin(
+                newBrowser(),
+                authorizeUrl(
+                        PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI, Pkce.generate().challenge(), "s"),
+                HUGO_EMAIL,
+                PASSWORD);
         assertThat(refused).contains("/login?error");
         // 3. Le nouveau mot de passe fonctionne, et le jeton obtenu est accepté par l'API.
-        String newToken = tokensFor(HUGO_EMAIL, newPassword, PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI).access();
+        String newToken = tokensFor(HUGO_EMAIL, newPassword, PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI)
+                .access();
         HttpResponse<String> accepted = put(newToken, body("pas-le-bon-mot-de-passe", "encore-un-autre-mot-de-passe"));
-        assertThat(accepted.statusCode()).as("un 400 prouve que le jeton a été accepté").isEqualTo(400);
+        assertThat(accepted.statusCode())
+                .as("un 400 prouve que le jeton a été accepté")
+                .isEqualTo(400);
     }
 
     // ------------------------------------------------------------------ le SSO, raison d'être de D-019
@@ -410,22 +479,24 @@ class OidcFlowTest {
 
         // 1. Connexion complète sur le Portail : le navigateur repart avec le cookie de session de bsf-auth.
         Pkce portail = Pkce.generate();
-        String first = authorizeAndLogin(browser,
-            authorizeUrl(PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI, portail.challenge(), "p"));
+        String first = authorizeAndLogin(
+                browser, authorizeUrl(PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI, portail.challenge(), "p"));
         assertThat(first).startsWith(PORTAIL_REDIRECT_URI);
 
         // 2. Le même navigateur va sur le Passeport : UNE seule requête, et retour direct avec un code.
         //    Aucun passage par /login : c'est le SSO.
         Pkce passeport = Pkce.generate();
-        String second = location(get(browser,
-            authorizeUrl(PASSEPORT_CLIENT_ID, PASSEPORT_REDIRECT_URI, passeport.challenge(), "r")));
-        assertThat(second).as("le Passeport ne doit pas redemander le mot de passe")
-            .startsWith(PASSEPORT_REDIRECT_URI).doesNotContain("/login");
+        String second = location(
+                get(browser, authorizeUrl(PASSEPORT_CLIENT_ID, PASSEPORT_REDIRECT_URI, passeport.challenge(), "r")));
+        assertThat(second)
+                .as("le Passeport ne doit pas redemander le mot de passe")
+                .startsWith(PASSEPORT_REDIRECT_URI)
+                .doesNotContain("/login");
         assertThat(queryParam(second, "state")).isEqualTo("r");
 
         // 3. Le Passeport échange son code et reçoit un jeton émis pour lui, pour le même utilisateur.
-        HttpResponse<String> tokens = exchange(PASSEPORT_CLIENT_ID, PASSEPORT_REDIRECT_URI,
-            queryParam(second, "code"), passeport.verifier());
+        HttpResponse<String> tokens =
+                exchange(PASSEPORT_CLIENT_ID, PASSEPORT_REDIRECT_URI, queryParam(second, "code"), passeport.verifier());
         assertThat(tokens.statusCode()).as(tokens.body()).isEqualTo(200);
         Jwt jwt = decodeViaJwks(jsonString(tokens.body(), "access_token"));
         assertThat(jwt.getSubject()).isEqualTo(ALICE.toString());
@@ -435,8 +506,13 @@ class OidcFlowTest {
     @Test
     void sansSessionLeSecondProduitPasseParLaConnexion() throws Exception {
         // Témoin du test précédent : un navigateur neuf, sans cookie, est bien renvoyé vers /login.
-        String location = location(get(newBrowser(),
-            authorizeUrl(PASSEPORT_CLIENT_ID, PASSEPORT_REDIRECT_URI, Pkce.generate().challenge(), "r")));
+        String location = location(get(
+                newBrowser(),
+                authorizeUrl(
+                        PASSEPORT_CLIENT_ID,
+                        PASSEPORT_REDIRECT_URI,
+                        Pkce.generate().challenge(),
+                        "r")));
         assertThat(resolve(location).getPath()).isEqualTo("/login");
     }
 
@@ -446,7 +522,8 @@ class OidcFlowTest {
     void unVerifierPkceIncorrectEstRefuse() throws Exception {
         Pkce pkce = Pkce.generate();
         String redirect = authorizeAndLogin(newBrowser(), authorizeUrl(pkce.challenge(), "s"));
-        HttpResponse<String> response = exchange(queryParam(redirect, "code"), Pkce.generate().verifier());
+        HttpResponse<String> response =
+                exchange(queryParam(redirect, "code"), Pkce.generate().verifier());
         assertThat(response.statusCode()).isEqualTo(400);
         assertThat(response.body()).contains("invalid_grant");
     }
@@ -477,13 +554,15 @@ class OidcFlowTest {
         String altered = parts[2].substring(0, middle) + (original == 'A' ? 'B' : 'A') + parts[2].substring(middle + 1);
         String tampered = parts[0] + "." + parts[1] + "." + altered;
 
-        NimbusJwtDecoder viaJwks = NimbusJwtDecoder.withJwkSetUri(base + JWKS_PATH).build();
+        NimbusJwtDecoder viaJwks =
+                NimbusJwtDecoder.withJwkSetUri(base + JWKS_PATH).build();
         assertThatThrownBy(() -> viaJwks.decode(tampered)).isInstanceOf(JwtException.class);
     }
 
     @Test
     void laDecouverteAnnonceLeBonEndpointJwks() throws Exception {
-        String discovery = get(newBrowser(), base + "/.well-known/openid-configuration").body();
+        String discovery =
+                get(newBrowser(), base + "/.well-known/openid-configuration").body();
         assertThat(discovery).contains("\"jwks_uri\":\"" + base + JWKS_PATH + "\"");
     }
 
@@ -493,16 +572,25 @@ class OidcFlowTest {
     void lAutorisationEnBaseDesigneLeCompteParSonUuidEtSansMotDePasse() throws Exception {
         tokensFor(ALICE_EMAIL, PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI);
         JdbcClient jdbc = context.getBean(JdbcClient.class);
-        assertThat(jdbc.sql("SELECT DISTINCT registered_client_id FROM oauth2_authorization").query(String.class).list())
-            .isSubsetOf(PORTAIL_CLIENT_ID, PASSEPORT_CLIENT_ID);
+        assertThat(jdbc.sql("SELECT DISTINCT registered_client_id FROM oauth2_authorization")
+                        .query(String.class)
+                        .list())
+                .isSubsetOf(PORTAIL_CLIENT_ID, PASSEPORT_CLIENT_ID);
         assertThat(jdbc.sql("SELECT count(*) FROM oauth2_authorization WHERE principal_name = :alice")
-            .param("alice", ALICE.toString()).query(Long.class).single()).isPositive();
+                        .param("alice", ALICE.toString())
+                        .query(Long.class)
+                        .single())
+                .isPositive();
         String hash = jdbc.sql("SELECT password_hash FROM app_user WHERE id = :alice")
-            .param("alice", ALICE).query(String.class).single();
-        assertThat(jdbc.sql("SELECT attributes FROM oauth2_authorization").query(String.class).list())
-            .isNotEmpty()
-            .noneMatch((attributes) -> attributes.contains(hash) || attributes.contains("{bcrypt}")
-                || attributes.contains(PASSWORD));
+                .param("alice", ALICE)
+                .query(String.class)
+                .single();
+        assertThat(jdbc.sql("SELECT attributes FROM oauth2_authorization")
+                        .query(String.class)
+                        .list())
+                .isNotEmpty()
+                .noneMatch((attributes) ->
+                        attributes.contains(hash) || attributes.contains("{bcrypt}") || attributes.contains(PASSWORD));
     }
 
     @Test
@@ -512,13 +600,17 @@ class OidcFlowTest {
         // Un second service sur la même base : c'est ce que voit un code émis juste avant un redémarrage.
         try (ConfigurableApplicationContext restarted = new SpringApplication(BsfAuthApplication.class)
                 .run(db.applicationArguments("--bsf.dev.password=" + PASSWORD))) {
-            String url = "http://127.0.0.1:" + restarted.getEnvironment().getProperty("local.server.port") + "/oauth2/token";
-            String form = "grant_type=authorization_code&code=" + enc(code) + "&redirect_uri="
-                + enc(PORTAIL_REDIRECT_URI) + "&client_id=" + PORTAIL_CLIENT_ID + "&code_verifier=" + enc(pkce.verifier());
+            String url =
+                    "http://127.0.0.1:" + restarted.getEnvironment().getProperty("local.server.port") + "/oauth2/token";
+            String form =
+                    "grant_type=authorization_code&code=" + enc(code) + "&redirect_uri=" + enc(PORTAIL_REDIRECT_URI)
+                            + "&client_id=" + PORTAIL_CLIENT_ID + "&code_verifier=" + enc(pkce.verifier());
             HttpResponse<String> tokens = post(newBrowser(), url, form);
             assertThat(tokens.statusCode()).as(tokens.body()).isEqualTo(200);
         }
-        assertThat(exchange(code, pkce.verifier()).statusCode()).as("déjà échangé auprès de l'autre").isEqualTo(400);
+        assertThat(exchange(code, pkce.verifier()).statusCode())
+                .as("déjà échangé auprès de l'autre")
+                .isEqualTo(400);
     }
 
     @Test
@@ -526,7 +618,9 @@ class OidcFlowTest {
         HttpClient browser = newBrowser();
         authorizeAndLogin(browser, authorizeUrl(Pkce.generate().challenge(), "s"), "david.leroy@exemple.test");
         JdbcClient jdbc = context.getBean(JdbcClient.class);
-        jdbc.sql("UPDATE app_user SET status = 'DESACTIVE', deactivated_at = now() WHERE id = :id").param("id", DAVID).update();
+        jdbc.sql("UPDATE app_user SET status = 'DESACTIVE', deactivated_at = now() WHERE id = :id")
+                .param("id", DAVID)
+                .update();
 
         // Sa session est encore ouverte : il reçoit un code, mais l'échange est refusé.
         Pkce pkce = Pkce.generate();
@@ -538,26 +632,34 @@ class OidcFlowTest {
 
     @Test
     void leJetonEnBaseEstReluParUserinfo() throws Exception {
-        String token = tokensFor(ALICE_EMAIL, PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI).access();
-        HttpResponse<String> response = newBrowser().send(HttpRequest.newBuilder(URI.create(base + "/userinfo"))
-            .header("Authorization", "Bearer " + token).GET().build(), HttpResponse.BodyHandlers.ofString());
+        String token =
+                tokensFor(ALICE_EMAIL, PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI).access();
+        HttpResponse<String> response = newBrowser()
+                .send(
+                        HttpRequest.newBuilder(URI.create(base + "/userinfo"))
+                                .header("Authorization", "Bearer " + token)
+                                .GET()
+                                .build(),
+                        HttpResponse.BodyHandlers.ofString());
         assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
         assertThat(response.body()).contains("\"sub\":\"" + ALICE + "\"").doesNotContain("password");
     }
 
     @Test
     void lAdresseDeConnexionIgnoreLaCasse() throws Exception {
-        assertThat(decodeViaJwks(tokensFor("Alice.MARTIN@Exemple.Test", PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI).access())
-            .getSubject()).isEqualTo(ALICE.toString());
+        assertThat(decodeViaJwks(tokensFor("Alice.MARTIN@Exemple.Test", PORTAIL_CLIENT_ID, PORTAIL_REDIRECT_URI)
+                                .access())
+                        .getSubject())
+                .isEqualTo(ALICE.toString());
     }
 
     // ------------------------------------------------------------------ outils : le « navigateur »
 
     private static HttpClient newBrowser() {
         return HttpClient.newBuilder()
-            .followRedirects(HttpClient.Redirect.NEVER)
-            .cookieHandler(new CookieManager())
-            .build();
+                .followRedirects(HttpClient.Redirect.NEVER)
+                .cookieHandler(new CookieManager())
+                .build();
     }
 
     private static String authorizeUrl(String challenge, String state) {
@@ -565,8 +667,8 @@ class OidcFlowTest {
     }
 
     private static String authorizeUrl(String clientId, String redirectUri, String challenge, String state) {
-        String url = base + "/oauth2/authorize?response_type=code&client_id=" + clientId
-            + "&redirect_uri=" + enc(redirectUri) + "&scope=" + enc("openid profile email") + "&state=" + state;
+        String url = base + "/oauth2/authorize?response_type=code&client_id=" + clientId + "&redirect_uri="
+                + enc(redirectUri) + "&scope=" + enc("openid profile email") + "&state=" + state;
         if (challenge != null) {
             url += "&code_challenge=" + challenge + "&code_challenge_method=S256";
         }
@@ -603,9 +705,13 @@ class OidcFlowTest {
         String loginPage = location(get(browser, authorizeUrl));
         String page = get(browser, resolve(loginPage).toString()).body();
         Matcher csrf = CSRF.matcher(page);
-        assertThat(csrf.find()).as("jeton CSRF introuvable dans la page de connexion").isTrue();
-        return location(post(browser, base + "/login",
-            "username=" + enc(email) + "&password=" + enc(password) + "&_csrf=" + enc(csrf.group(1))));
+        assertThat(csrf.find())
+                .as("jeton CSRF introuvable dans la page de connexion")
+                .isTrue();
+        return location(post(
+                browser,
+                base + "/login",
+                "username=" + enc(email) + "&password=" + enc(password) + "&_csrf=" + enc(csrf.group(1))));
     }
 
     /** Connexion complète d'un utilisateur sur un client, puis échange du code. */
@@ -616,17 +722,18 @@ class OidcFlowTest {
     private static Tokens tokensFor(String email, String password, String clientId, String redirectUri)
             throws Exception {
         Pkce pkce = Pkce.generate();
-        String redirect = authorizeAndLogin(newBrowser(),
-            authorizeUrl(clientId, redirectUri, pkce.challenge(), "s"), email, password);
+        String redirect = authorizeAndLogin(
+                newBrowser(), authorizeUrl(clientId, redirectUri, pkce.challenge(), "s"), email, password);
         HttpResponse<String> response = exchange(clientId, redirectUri, queryParam(redirect, "code"), pkce.verifier());
         assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
         return new Tokens(jsonString(response.body(), "access_token"), jsonString(response.body(), "id_token"));
     }
 
-    private record Tokens(String access, String id) { }
+    private record Tokens(String access, String id) {}
 
     private static Jwt decodeViaJwks(String token) {
-        NimbusJwtDecoder decoder = NimbusJwtDecoder.withJwkSetUri(base + JWKS_PATH).build();
+        NimbusJwtDecoder decoder =
+                NimbusJwtDecoder.withJwkSetUri(base + JWKS_PATH).build();
         decoder.setJwtValidator(JwtValidators.createDefaultWithIssuer(base));
         return decoder.decode(token);
     }
@@ -637,9 +744,11 @@ class OidcFlowTest {
 
     private static HttpResponse<String> exchange(String clientId, String redirectUri, String code, String verifier)
             throws Exception {
-        return post(newBrowser(), base + "/oauth2/token",
-            "grant_type=authorization_code&code=" + enc(code) + "&redirect_uri=" + enc(redirectUri)
-                + "&client_id=" + clientId + "&code_verifier=" + enc(verifier));
+        return post(
+                newBrowser(),
+                base + "/oauth2/token",
+                "grant_type=authorization_code&code=" + enc(code) + "&redirect_uri=" + enc(redirectUri) + "&client_id="
+                        + clientId + "&code_verifier=" + enc(verifier));
     }
 
     /**
@@ -651,25 +760,28 @@ class OidcFlowTest {
     private static final String BROWSER_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8";
 
     private static HttpResponse<String> get(HttpClient client, String url) throws Exception {
-        HttpRequest request = HttpRequest.newBuilder(URI.create(url)).header("Accept", BROWSER_ACCEPT).GET().build();
+        HttpRequest request = HttpRequest.newBuilder(URI.create(url))
+                .header("Accept", BROWSER_ACCEPT)
+                .GET()
+                .build();
         return client.send(request, HttpResponse.BodyHandlers.ofString());
     }
 
     private static HttpResponse<String> post(HttpClient client, String url, String formBody) throws Exception {
         HttpRequest request = HttpRequest.newBuilder(URI.create(url))
-            .header("Content-Type", "application/x-www-form-urlencoded")
-            .header("Accept", BROWSER_ACCEPT)
-            .POST(HttpRequest.BodyPublishers.ofString(formBody))
-            .build();
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .header("Accept", BROWSER_ACCEPT)
+                .POST(HttpRequest.BodyPublishers.ofString(formBody))
+                .build();
         return client.send(request, HttpResponse.BodyHandlers.ofString());
     }
 
     /** Appel d'API : PUT JSON sur /api/v1/me/password, avec le jeton s'il est fourni. */
     private static HttpResponse<String> put(String accessToken, String json) throws Exception {
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(base + PASSWORD_PATH))
-            .header("Content-Type", "application/json")
-            .header("Accept", "application/json")
-            .PUT(HttpRequest.BodyPublishers.ofString(json));
+                .header("Content-Type", "application/json")
+                .header("Accept", "application/json")
+                .PUT(HttpRequest.BodyPublishers.ofString(json));
         if (accessToken != null) {
             request.header("Authorization", "Bearer " + accessToken);
         }
@@ -681,7 +793,9 @@ class OidcFlowTest {
     }
 
     private static String location(HttpResponse<?> response) {
-        assertThat(response.statusCode()).as("redirection attendue, reçu : " + response.body()).isBetween(300, 399);
+        assertThat(response.statusCode())
+                .as("redirection attendue, reçu : " + response.body())
+                .isBetween(300, 399);
         return response.headers().firstValue("Location").orElseThrow();
     }
 
@@ -695,7 +809,8 @@ class OidcFlowTest {
     }
 
     private static String jsonString(String json, String field) {
-        Matcher matcher = Pattern.compile("\"" + field + "\"\\s*:\\s*\"([^\"]+)\"").matcher(json);
+        Matcher matcher =
+                Pattern.compile("\"" + field + "\"\\s*:\\s*\"([^\"]+)\"").matcher(json);
         assertThat(matcher.find()).as("champ " + field + " absent de : " + json).isTrue();
         return matcher.group(1);
     }

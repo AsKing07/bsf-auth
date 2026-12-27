@@ -3,7 +3,6 @@ package fr.bsf.auth.login;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
-
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
 import org.springframework.security.web.savedrequest.HttpSessionRequestCache;
@@ -34,9 +33,12 @@ public class LoginController {
     }
 
     @GetMapping("/login")
-    public String login(@RequestParam(name = "error", required = false) String error,
+    public String login(
+            @RequestParam(name = "error", required = false) String error,
             @RequestParam(name = "desactive", required = false) String disabled,
-            HttpServletRequest request, HttpServletResponse response, Model model) {
+            HttpServletRequest request,
+            HttpServletResponse response,
+            Model model) {
         model.addAttribute("error", error != null);
         model.addAttribute("disabled", disabled != null);
         model.addAttribute("username", error != null ? lastUsername(request) : null);

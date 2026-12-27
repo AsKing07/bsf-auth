@@ -6,8 +6,7 @@ public final class PasswordPolicy {
     public static final int MIN_LENGTH = 12;
     public static final int MAX_LENGTH = 128;
 
-    private PasswordPolicy() {
-    }
+    private PasswordPolicy() {}
 
     public static boolean accepts(String password) {
         int length = password.codePointCount(0, password.length());
