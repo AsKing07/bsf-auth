@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
-
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.WebApplicationType;
@@ -22,8 +21,7 @@ import org.springframework.core.env.StandardEnvironment;
 class EnvFileTest {
 
     @Configuration
-    static class EmptyConfig {
-    }
+    static class EmptyConfig {}
 
     @TempDir
     Path dir;
@@ -39,7 +37,8 @@ class EnvFileTest {
     @Test
     void uneVraieVariableDEnvironnementPasseAvantLeFichier() throws Exception {
         Path envFile = write("BSF_DEV_PASSWORD=depuis-le-fichier\n");
-        try (ConfigurableApplicationContext context = start(Map.of("BSF_DEV_PASSWORD", "depuis-l-environnement"), envFile)) {
+        try (ConfigurableApplicationContext context =
+                start(Map.of("BSF_DEV_PASSWORD", "depuis-l-environnement"), envFile)) {
             assertThat(context.getEnvironment().getProperty("bsf.dev.password")).isEqualTo("depuis-l-environnement");
         }
     }
@@ -55,19 +54,23 @@ class EnvFileTest {
     void sansFichierNiVariableLesMotsDePasseDeLaBaseRestentIntrouvables() throws Exception {
         try (ConfigurableApplicationContext context = start(Map.of(), dir.resolve("absent.env"))) {
             assertThatThrownBy(() -> context.getEnvironment().getProperty("spring.datasource.password"))
-                .hasMessageContaining("DB_PASSWORD");
+                    .hasMessageContaining("DB_PASSWORD");
             assertThatThrownBy(() -> context.getEnvironment().getProperty("spring.flyway.password"))
-                .hasMessageContaining("DB_MIGRATION_PASSWORD");
+                    .hasMessageContaining("DB_MIGRATION_PASSWORD");
         }
     }
 
     @Test
     void leFichierEnvDonneDeuxComptesDeBaseDistincts() throws Exception {
-        Path envFile = write("DB_USER=service\nDB_PASSWORD=a\nDB_MIGRATION_USER=proprietaire\nDB_MIGRATION_PASSWORD=b\n");
+        Path envFile =
+                write("DB_USER=service\nDB_PASSWORD=a\nDB_MIGRATION_USER=proprietaire\nDB_MIGRATION_PASSWORD=b\n");
         try (ConfigurableApplicationContext context = start(Map.of(), envFile)) {
-            assertThat(context.getEnvironment().getProperty("spring.datasource.username")).isEqualTo("service");
-            assertThat(context.getEnvironment().getProperty("spring.flyway.user")).isEqualTo("proprietaire");
-            assertThat(context.getEnvironment().getProperty("spring.flyway.placeholders.appRole")).isEqualTo("service");
+            assertThat(context.getEnvironment().getProperty("spring.datasource.username"))
+                    .isEqualTo("service");
+            assertThat(context.getEnvironment().getProperty("spring.flyway.user"))
+                    .isEqualTo("proprietaire");
+            assertThat(context.getEnvironment().getProperty("spring.flyway.placeholders.appRole"))
+                    .isEqualTo("service");
         }
     }
 
@@ -75,11 +78,11 @@ class EnvFileTest {
     void sansReglageLesApplicationsSontCellesDuDeveloppementLocal() throws Exception {
         try (ConfigurableApplicationContext context = start(Map.of(), dir.resolve("absent.env"))) {
             assertThat(context.getEnvironment().getProperty("bsf.cors.allowed-origins"))
-                .isEqualTo("http://localhost:4200,http://localhost:4201");
+                    .isEqualTo("http://localhost:4200,http://localhost:4201");
             assertThat(context.getEnvironment().getProperty("bsf.clients.portail.redirect-uri"))
-                .isEqualTo("http://localhost:4200/callback");
+                    .isEqualTo("http://localhost:4200/callback");
             assertThat(context.getEnvironment().getProperty("bsf.clients.passeport.redirect-uri"))
-                .isEqualTo("http://localhost:4201/callback");
+                    .isEqualTo("http://localhost:4201/callback");
         }
     }
 
@@ -92,11 +95,11 @@ class EnvFileTest {
             """);
         try (ConfigurableApplicationContext context = start(Map.of(), envFile)) {
             assertThat(context.getEnvironment().getProperty("bsf.cors.allowed-origins"))
-                .isEqualTo("http://localhost:4300,http://localhost:4301");
+                    .isEqualTo("http://localhost:4300,http://localhost:4301");
             assertThat(context.getEnvironment().getProperty("bsf.clients.portail.redirect-uri"))
-                .isEqualTo("http://localhost:4300/callback");
+                    .isEqualTo("http://localhost:4300/callback");
             assertThat(context.getEnvironment().getProperty("bsf.clients.passeport.redirect-uri"))
-                .isEqualTo("http://localhost:4301/callback");
+                    .isEqualTo("http://localhost:4301/callback");
         }
     }
 
@@ -114,8 +117,8 @@ class EnvFileTest {
             }
         };
         return new SpringApplicationBuilder(EmptyConfig.class)
-            .web(WebApplicationType.NONE)
-            .environment(environment)
-            .run("--bsf.env-file=" + envFile.toAbsolutePath());
+                .web(WebApplicationType.NONE)
+                .environment(environment)
+                .run("--bsf.env-file=" + envFile.toAbsolutePath());
     }
 }

@@ -16,35 +16,28 @@ import java.util.List;
  */
 final class SchemaFingerprint {
 
-    private static final List<String> QUERIES = List.of(
-        """
+    private static final List<String> QUERIES = List.of("""
         SELECT 'colonne ' || table_name || '.' || column_name || ' ' || data_type
                || coalesce('(' || character_maximum_length || ')', '')
                || CASE WHEN is_nullable = 'NO' THEN ' NOT NULL' ELSE '' END
                || coalesce(' DEFAULT ' || column_default, '')
           FROM information_schema.columns WHERE table_schema = 'public' AND table_name <> 'flyway_schema_history'
-        """,
-        """
+        """, """
         SELECT 'contrainte ' || conrelid::regclass || '.' || conname || ' ' || pg_get_constraintdef(oid)
           FROM pg_constraint WHERE connamespace = 'public'::regnamespace
-        """,
-        """
+        """, """
         SELECT 'index ' || indexdef FROM pg_indexes
          WHERE schemaname = 'public' AND tablename <> 'flyway_schema_history'
-        """,
-        """
+        """, """
         SELECT 'trigger ' || pg_get_triggerdef(oid) FROM pg_trigger WHERE NOT tgisinternal
-        """,
-        """
+        """, """
         SELECT 'droit ' || table_name || ' ' || privilege_type FROM information_schema.role_table_grants
          WHERE grantee = ?
-        """,
-        """
+        """, """
         SELECT 'reference role ' || code || ' ' || label FROM role
         """);
 
-    private SchemaFingerprint() {
-    }
+    private SchemaFingerprint() {}
 
     static List<String> of(TestPostgres.Database db) throws SQLException {
         List<String> lines = new ArrayList<>();

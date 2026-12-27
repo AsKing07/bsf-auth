@@ -4,6 +4,7 @@ import static fr.bsf.auth.SecurityConfig.PORTAIL_CLIENT_ID;
 import static fr.bsf.auth.SecurityConfig.PORTAIL_REDIRECT_URI;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import fr.bsf.auth.db.TestPostgres;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -12,9 +13,6 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-
-import fr.bsf.auth.db.TestPostgres;
-
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -47,7 +45,7 @@ class ClientsConfigTest {
             """.formatted(NOUVELLE_ORIGINE, NOUVELLE_ADRESSE));
         db = TestPostgres.newDatabase();
         context = new SpringApplication(BsfAuthApplication.class)
-            .run(db.applicationArguments("--bsf.env-file=" + envFile.toAbsolutePath()));
+                .run(db.applicationArguments("--bsf.env-file=" + envFile.toAbsolutePath()));
         base = "http://127.0.0.1:" + context.getEnvironment().getProperty("local.server.port");
     }
 
@@ -66,7 +64,8 @@ class ClientsConfigTest {
         HttpResponse<String> response = authorize(NOUVELLE_ADRESSE);
         // Demande valide, utilisateur pas encore connecté : bsf-auth l'envoie sur la page de connexion.
         assertThat(response.statusCode()).isEqualTo(302);
-        assertThat(response.headers().firstValue("Location")).hasValueSatisfying(l -> assertThat(l).endsWith("/login"));
+        assertThat(response.headers().firstValue("Location"))
+                .hasValueSatisfying(l -> assertThat(l).endsWith("/login"));
     }
 
     @Test
@@ -85,24 +84,31 @@ class ClientsConfigTest {
     @Test
     void lOrigineDUneAdresseEstSchemaHotePort() {
         assertThat(SecurityConfig.originOf("http://localhost:4300/callback")).isEqualTo("http://localhost:4300");
-        assertThat(SecurityConfig.originOf("https://portail.exemple.test/callback")).isEqualTo("https://portail.exemple.test");
+        assertThat(SecurityConfig.originOf("https://portail.exemple.test/callback"))
+                .isEqualTo("https://portail.exemple.test");
     }
 
     private static HttpResponse<String> authorize(String redirectUri) throws Exception {
         String url = base + "/oauth2/authorize?response_type=code&client_id=" + PORTAIL_CLIENT_ID
-            + "&redirect_uri=" + URLEncoder.encode(redirectUri, StandardCharsets.UTF_8)
-            + "&scope=openid&state=s&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
-            + "&code_challenge_method=S256";
-        return HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI.create(url))
-            .header("Accept", "text/html").GET().build(), HttpResponse.BodyHandlers.ofString());
+                + "&redirect_uri=" + URLEncoder.encode(redirectUri, StandardCharsets.UTF_8)
+                + "&scope=openid&state=s&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+                + "&code_challenge_method=S256";
+        return HttpClient.newHttpClient()
+                .send(
+                        HttpRequest.newBuilder(URI.create(url))
+                                .header("Accept", "text/html")
+                                .GET()
+                                .build(),
+                        HttpResponse.BodyHandlers.ofString());
     }
 
     private static HttpResponse<String> preflight(String origin) throws Exception {
         HttpRequest request = HttpRequest.newBuilder(URI.create(base + "/oauth2/token"))
-            .header("Origin", origin)
-            .header("Access-Control-Request-Method", "POST")
-            .header("Access-Control-Request-Headers", "content-type")
-            .method("OPTIONS", HttpRequest.BodyPublishers.noBody()).build();
+                .header("Origin", origin)
+                .header("Access-Control-Request-Method", "POST")
+                .header("Access-Control-Request-Headers", "content-type")
+                .method("OPTIONS", HttpRequest.BodyPublishers.noBody())
+                .build();
         return HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
     }
 }

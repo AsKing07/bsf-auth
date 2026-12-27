@@ -1,11 +1,9 @@
 package fr.bsf.auth.api;
 
+import fr.bsf.auth.user.PasswordStore;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
-
-import fr.bsf.auth.user.PasswordStore;
-
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
@@ -21,7 +19,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 public class IssuedAfterPasswordChangeValidator implements OAuth2TokenValidator<Jwt> {
 
     private static final OAuth2Error REVOKED =
-        new OAuth2Error("invalid_token", "Jeton émis avant le dernier changement de mot de passe", null);
+            new OAuth2Error("invalid_token", "Jeton émis avant le dernier changement de mot de passe", null);
 
     private final PasswordStore passwords;
 
@@ -37,7 +35,8 @@ public class IssuedAfterPasswordChangeValidator implements OAuth2TokenValidator<
         } catch (IllegalArgumentException | NullPointerException ex) {
             return OAuth2TokenValidatorResult.failure(REVOKED);
         }
-        Instant changedAt = passwords.find(userId).map(PasswordStore.Credential::changedAt).orElse(null);
+        Instant changedAt =
+                passwords.find(userId).map(PasswordStore.Credential::changedAt).orElse(null);
         Instant issuedAt = jwt.getIssuedAt();
         if (changedAt != null && (issuedAt == null || issuedAt.isBefore(changedAt.truncatedTo(ChronoUnit.SECONDS)))) {
             return OAuth2TokenValidatorResult.failure(REVOKED);

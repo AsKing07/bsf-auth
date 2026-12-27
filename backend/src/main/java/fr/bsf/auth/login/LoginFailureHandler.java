@@ -1,10 +1,8 @@
 package fr.bsf.auth.login;
 
-import java.io.IOException;
-
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-
+import java.io.IOException;
 import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.web.authentication.AuthenticationFailureHandler;
@@ -20,8 +18,9 @@ public class LoginFailureHandler implements AuthenticationFailureHandler {
     private static final int MAX_EMAIL_LENGTH = 254;
 
     @Override
-    public void onAuthenticationFailure(HttpServletRequest request, HttpServletResponse response,
-            AuthenticationException exception) throws IOException {
+    public void onAuthenticationFailure(
+            HttpServletRequest request, HttpServletResponse response, AuthenticationException exception)
+            throws IOException {
         if (exception instanceof DisabledException) {
             response.sendRedirect(request.getContextPath() + "/login?desactive");
             return;
