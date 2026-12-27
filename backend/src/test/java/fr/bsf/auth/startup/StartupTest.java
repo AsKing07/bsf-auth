@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
+import com.nimbusds.jose.jwk.RSAKey;
 import fr.bsf.auth.BsfAuthApplication;
 import fr.bsf.auth.ExpiredAuthorizationsPurge;
 import fr.bsf.auth.account.PasswordChangeService;
@@ -11,6 +12,8 @@ import fr.bsf.auth.db.TestPostgres;
 import fr.bsf.auth.user.BsfUser;
 import fr.bsf.auth.user.PasswordStore;
 import fr.bsf.auth.user.UserDirectory;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.List;
@@ -181,6 +184,68 @@ class StartupTest {
         FailureAnalysis analysis = new StartupRefusedAnalyzer().analyze(failure);
         assertThat(analysis).as("cause inattendue : " + failure).isNotNull();
         return analysis;
+    }
+
+    // ------------------------------------------------------------------ clé de signature (ADR-003)
+
+    private static final String NO_KEY = "--JWT_SIGNING_KEY_PATH=";
+
+    @Test
+    void laMemeCleEstPublieeApresUnRedemarrage() {
+        String before;
+        try (ConfigurableApplicationContext context = start()) {
+            before = publicKey(context);
+        }
+        try (ConfigurableApplicationContext context = start()) {
+            assertThat(publicKey(context)).isEqualTo(before).contains("\"kid\"");
+        }
+    }
+
+    @Test
+    void enDeveloppementSansFichierLaCleEstTemporaire() {
+        String before;
+        try (ConfigurableApplicationContext context = start(DEV, NO_KEY)) {
+            before = publicKey(context);
+        }
+        try (ConfigurableApplicationContext context = start(DEV, NO_KEY)) {
+            assertThat(publicKey(context)).isNotEqualTo(before);
+        }
+    }
+
+    @Test
+    void horsDuDeveloppementLeFichierDeCleEstObligatoire() {
+        FailureAnalysis analysis = refusal(NO_KEY);
+        assertThat(analysis.getDescription()).contains("JWT_SIGNING_KEY_PATH");
+        assertThat(analysis.getAction()).contains("README", "BSF_DEV_PASSWORD");
+    }
+
+    @Test
+    void unFichierDeCleInutilisableEstRefuseSansEnAfficherLeContenu() {
+        assertThat(refusal(NO_KEY + "/introuvable/cle.pem").getDescription()).contains("introuvable");
+        assertThat(refusal(NO_KEY + TestSigningKey.write(TestSigningKey.pem(1024)))
+                        .getDescription())
+                .contains("trop courte");
+        String content = "contenu-secret";
+        for (String file : List.of(
+                "",
+                content,
+                TestSigningKey.envelope("PRIVATE KEY", content),
+                TestSigningKey.envelope("RSA PRIVATE KEY", content))) {
+            Throwable failure = catchThrowable(() -> start(NO_KEY + TestSigningKey.write(file)));
+            assertThat(new StartupRefusedAnalyzer().analyze(failure).getDescription())
+                    .contains("PKCS#8");
+            assertThat(stackTrace(failure)).doesNotContain(content);
+        }
+    }
+
+    private static String publicKey(ConfigurableApplicationContext context) {
+        return context.getBean(RSAKey.class).toPublicJWK().toJSONString();
+    }
+
+    private static String stackTrace(Throwable failure) {
+        StringWriter out = new StringWriter();
+        failure.printStackTrace(new PrintWriter(out));
+        return out.toString();
     }
 
     // ------------------------------------------------------------------ comptes fictifs (D-104)

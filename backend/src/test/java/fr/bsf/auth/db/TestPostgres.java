@@ -1,5 +1,6 @@
 package fr.bsf.auth.db;
 
+import fr.bsf.auth.startup.TestSigningKey;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
@@ -69,6 +70,7 @@ public final class TestPostgres {
                                     "--DB_MIGRATION_USER=" + ownerUser,
                                     "--DB_MIGRATION_PASSWORD=" + ownerPassword,
                                     "--BSF_DEV_PASSWORD=",
+                                    "--JWT_SIGNING_KEY_PATH=" + TestSigningKey.file(),
                                     "--ADMIN_INITIAL_EMAIL=" + ADMIN_EMAIL,
                                     "--ADMIN_INITIAL_PASSWORD=" + ADMIN_PASSWORD),
                             Stream.of(others))
