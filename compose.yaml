@@ -1,5 +1,5 @@
 # Environnement local de développement de bsf-auth (BSF-52) : PostgreSQL et collecteur de mails.
-# Démarrage : docker compose up -d --wait — mode d'emploi dans le README, section « Environnement local ».
+# Démarrage : docker compose up -d --wait — mode d'emploi dans le README, « Démarrer ».
 #
 # Les identifiants viennent du fichier .env (jamais versionné, modèle : .env.example). Tous les ports sont publiés
 # sur 127.0.0.1 seulement : rien n'est joignable depuis le réseau. Ce fichier ne sert PAS au déploiement (ADR-006).

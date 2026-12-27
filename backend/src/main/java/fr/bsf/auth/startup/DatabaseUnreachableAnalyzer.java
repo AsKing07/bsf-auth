@@ -21,7 +21,7 @@ class DatabaseUnreachableAnalyzer extends AbstractFailureAnalyzer<SQLException> 
             return new FailureAnalysis(
                     "PostgreSQL refuse un des deux comptes de bsf-auth (DB_USER ou DB_MIGRATION_USER).",
                     "Vérifier DB_PASSWORD et DB_MIGRATION_PASSWORD dans le fichier .env. S'ils ont changé depuis la "
-                            + "création de la base, la remettre à zéro : README, section « Environnement local ».",
+                            + "création de la base, la remettre à zéro : README, « Problèmes fréquents ».",
                     cause);
         }
         return null;

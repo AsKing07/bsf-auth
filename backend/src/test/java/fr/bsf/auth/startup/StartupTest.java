@@ -216,7 +216,7 @@ class StartupTest {
     void horsDuDeveloppementLeFichierDeCleEstObligatoire() {
         FailureAnalysis analysis = refusal(NO_KEY);
         assertThat(analysis.getDescription()).contains("JWT_SIGNING_KEY_PATH");
-        assertThat(analysis.getAction()).contains("README", "BSF_DEV_PASSWORD");
+        assertThat(analysis.getAction()).contains("docs/configuration.md", "BSF_DEV_PASSWORD");
     }
 
     @Test
@@ -260,7 +260,7 @@ class StartupTest {
     }
 
     @Test
-    void lesComptesFictifsSontCeuxDuContrat() {
+    void lesComptesFictifsSontCreesTelsQuels() {
         try (ConfigurableApplicationContext context = start(DEV)) {
             UserDirectory directory = context.getBean(UserDirectory.class);
             for (BsfUser expected : DevAccounts.ALL) {
@@ -271,6 +271,20 @@ class StartupTest {
                         .isEqualTo(expected);
             }
         }
+    }
+
+    /** L'administrateur vient du .env. Tous les autres rôles du contrat doivent pouvoir être essayés. */
+    @Test
+    void chaqueRoleAUnCompteFictifActif() {
+        assertThat(DevAccounts.ALL.stream().filter(BsfUser::canSignIn).flatMap((user) -> user.roles().stream()))
+                .contains(
+                        "RESPONSABLE_PEDAGOGIQUE",
+                        "REFERENT_M2I",
+                        "REFERENT_MAALSI",
+                        "PORTEUR",
+                        "ALTERNANT",
+                        "TUTEUR",
+                        "EXPERT");
     }
 
     // ------------------------------------------------------------------ ce qui survit à un redémarrage
