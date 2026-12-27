@@ -41,3 +41,13 @@ Il n'y a pas de jeton de renouvellement : le framework n'en émet pas pour une a
 ## Lire les entités
 
 `GET /api/v1/entities` avec un jeton d'accès → toutes les entités, triées par libellé : code, libellé et `active`. Une entité inactive n'est plus à proposer dans un formulaire, mais reste dans la liste. Ouverte à tout utilisateur connecté ; 401 sans jeton valide.
+
+## Essayer une route avec Swagger
+
+La page s'ouvre au démarrage si `BSF_SWAGGER=true` dans `.env`. Sinon : `http://localhost:9000`.
+
+1. Se connecter au Portail, `http://localhost:4200`.
+2. Appuyer sur F12, onglet « Console », et taper `copy(sessionStorage.getItem('access_token'))` : le jeton est copié.
+3. Dans Swagger, cliquer sur « Authorize », coller le jeton, valider.
+
+Le jeton dure 30 minutes. Il vaut un mot de passe : ne pas le partager.

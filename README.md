@@ -26,7 +26,7 @@ cd backend
 ./mvnw spring-boot:run        # Windows : mvnw.cmd spring-boot:run
 ```
 
-Le service écoute sur `http://localhost:9000`. Cette adresse seule répond 404 : c'est normal, la connexion part du Portail.
+Le service écoute sur `http://localhost:9000`. Une page Swagger s'ouvre, avec ses routes. Pour les essayer : [docs/integration.md](docs/integration.md#essayer-une-route-avec-swagger).
 
 ## Comptes pour essayer
 
