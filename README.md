@@ -72,7 +72,7 @@ Au démarrage, le service applique les migrations, puis crée les comptes qui ma
 Les tests, eux, créent leurs propres bases et ne touchent jamais à celle du poste :
 
 ```bash
-./mvnw clean test                               # 111 tests attendus, 0 échec
+./mvnw clean test                               # 114 tests attendus, 0 échec
 ```
 
 Le fichier `.env` n'est jamais versionné. Il est lu au démarrage s'il existe (format `NOM=valeur`, **sans guillemets ni `export`**) ; une vraie variable d'environnement passe avant lui, et `--bsf.env-file=...` désigne un autre fichier.
@@ -168,6 +168,10 @@ Servie par `bsf-auth` sur `/login` (D-040), d'après la maquette **BSF-30** du f
 `PUT /api/v1/me/password` avec le jeton d'accès, corps `{ "currentPassword", "newPassword" }` → **204**.
 400 `MOT_DE_PASSE_INCORRECT` si l'ancien est faux ; 400 `MOT_DE_PASSE_NON_CONFORME` si le nouveau fait moins de 12 caractères (règle **provisoire**) ou égale l'ancien ; 401 sans jeton valide. Les jetons émis avant le changement sont refusés **par l'API de `bsf-auth`** ; les autres produits, qui vérifient hors ligne, les acceptent jusqu'à leur expiration (30 minutes au plus).
 
+### Lire les entités
+
+`GET /api/v1/entities` avec un jeton d'accès → toutes les entités, triées par libellé : code, libellé et `active`. Une entité inactive n'est plus à proposer dans un formulaire, mais reste dans la liste. Ouverte à tout utilisateur connecté ; 401 sans jeton valide.
+
 ## Ce que le service ne fait pas encore
 
 Ne pas supposer ces points acquis :
@@ -176,7 +180,7 @@ Ne pas supposer ces points acquis :
 |---|---|
 | **Session de connexion en mémoire** | Après un redémarrage, l'utilisateur ressaisit son mot de passe. Son compte, lui, est en base |
 | Un compte désactivé **n'obtient plus de jeton**, mais le dernier émis reste valable jusqu'à son expiration (**30 minutes**) | Les autres produits vérifient les jetons sans nous appeler (D-019). Compromis accepté par l'ADR-003, à revoir avant tout usage de données réelles |
-| Pas d'**annuaire** ni d'**administration des comptes** | Les routes du contrat restent à coder ([BSF-70](https://bschool.atlassian.net/browse/BSF-70), [BSF-20](https://bschool.atlassian.net/browse/BSF-20), [BSF-22](https://bschool.atlassian.net/browse/BSF-22)) |
+| Pas d'**annuaire** ni d'**administration des comptes** | Seule la lecture des entités est en place ; les autres routes du contrat restent à coder ([BSF-70](https://bschool.atlassian.net/browse/BSF-70), [BSF-20](https://bschool.atlassian.net/browse/BSF-20), [BSF-22](https://bschool.atlassian.net/browse/BSF-22)) |
 | « Mot de passe oublié ? » **affiché mais inactif** | Le parcours de réinitialisation arrivera d'un bloc, envoi d'e-mail compris ([BSF-21](https://bschool.atlassian.net/browse/BSF-21)) ; les liens du pied de page sont du texte tant que leurs pages n'existent pas |
 | **HTTP**, pas HTTPS | Valable en local seulement. Hors local : ADR-006 |
 | La déconnexion existe, mais **aucun bouton ne l'appelle encore** dans le Portail | Il arrive avec [BSF-84](https://bschool.atlassian.net/browse/BSF-84) |
