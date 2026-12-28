@@ -1,4 +1,5 @@
-# CI de bsf-auth : le code (BSF-51) et l'image Docker (BSF-96). Aucun secret n'est nécessaire.
+# CI de bsf-auth : le code (BSF-51) et l'image Docker (BSF-96). Aucun secret n'est à configurer.
+# Après une fusion dans main, l'image est publiée. Rien n'est mis en ligne ici : c'est une décision à part (BSF-105).
 # Les commandes du back-end se lancent en local depuis backend/ : voir le README, « Avant d'ouvrir une pull request ».
 name: CI
 
@@ -84,3 +85,35 @@ jobs:
       - name: Montrer les journaux en cas d'échec
         if: failure()
         run: docker compose --profile service logs --tail 100
+
+  publish:
+    name: Publier l'image
+    # Jamais depuis une pull request, et seulement si les deux contrôles sont au vert.
+    if: github.event_name == 'push'
+    needs: [backend, image]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # Le seul droit d'écriture du workflow : le registre d'images du dépôt.
+    permissions:
+      contents: read
+      packages: write
+    env:
+      # L'étiquette est le numéro du commit : on sait toujours quel code tourne, et revenir en arrière est simple.
+      IMAGE: ghcr.io/asking07/bsf-auth:${{ github.sha }}
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: 1. Construire l'image
+        run: docker build --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" -t "$IMAGE" backend
+
+      # Jeton temporaire fourni par GitHub à chaque exécution.
+      - name: 2. Publier
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE"
+          echo "Image publiée : \`$IMAGE\`" >> "$GITHUB_STEP_SUMMARY"
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
