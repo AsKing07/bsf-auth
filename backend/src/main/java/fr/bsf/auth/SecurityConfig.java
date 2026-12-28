@@ -10,6 +10,7 @@ import fr.bsf.auth.account.PasswordChangeService;
 import fr.bsf.auth.api.ApiSecurityErrors;
 import fr.bsf.auth.api.IssuedAfterPasswordChangeValidator;
 import fr.bsf.auth.login.LoginFailureHandler;
+import fr.bsf.auth.startup.PublicAddress;
 import fr.bsf.auth.startup.SigningKeys;
 import fr.bsf.auth.user.BsfUserDetailsService;
 import fr.bsf.auth.user.JdbcUserDirectory;
@@ -318,9 +319,13 @@ public class SecurityConfig {
         return NimbusJwtDecoder.withPublicKey(rsaKey.toRSAPublicKey()).build();
     }
 
+    /** L'émetteur des jetons est l'adresse publique si elle est donnée, sinon l'adresse de la requête (sur un poste). */
     @Bean
-    AuthorizationServerSettings authorizationServerSettings() {
-        return AuthorizationServerSettings.builder().jwkSetEndpoint(JWKS_PATH).build();
+    AuthorizationServerSettings authorizationServerSettings(@Value("${bsf.public-url}") String publicUrl) {
+        AuthorizationServerSettings.Builder settings =
+                AuthorizationServerSettings.builder().jwkSetEndpoint(JWKS_PATH);
+        String issuer = PublicAddress.check(publicUrl);
+        return (issuer == null ? settings : settings.issuer(issuer)).build();
     }
 
     @Bean

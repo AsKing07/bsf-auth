@@ -9,6 +9,12 @@ Toutes les variables sont dans [`.env.example`](../.env.example), avec une expli
 
 Un compte déjà en base n'est jamais modifié.
 
+## Adresse publique
+
+Une fois hébergé, `bsf-auth` doit connaître son adresse : `BSF_PUBLIC_URL`, en `https`, **sans barre finale**. Elle est écrite dans chaque jeton, et les autres produits la comparent au caractère près. Mal écrite, elle empêche le démarrage. Sur son poste, la laisser vide.
+
+L'hébergeur reçoit les visites en HTTPS et les transmet en HTTP. `bsf-auth` lit les en-têtes `X-Forwarded-*` pour garder des adresses en `https`, seulement s'ils viennent d'un réseau privé.
+
 ## Applications autorisées
 
 `bsf-auth` n'accepte une application que si **deux réglages** la connaissent, et ils doivent bouger ensemble :
@@ -27,7 +33,7 @@ BSF_PORTAIL_REDIRECT_URI=http://localhost:4300/callback
 BSF_CORS_ALLOWED_ORIGINS=http://localhost:4300,http://localhost:4201
 ```
 
-Les adresses de production se déclareront de la même façon, une fois l'hébergement choisi (ADR-006). Aucun cookie n'est accepté en CORS. Les tests ignorent le `.env` du poste : ils valent pour la configuration par défaut.
+Les adresses de production se déclareront de la même façon, au premier déploiement (BSF-105). Aucun cookie n'est accepté en CORS. Les tests ignorent le `.env` du poste : ils valent pour la configuration par défaut.
 
 Avec la portée `profile`, l'`id_token` porte aussi `given_name` et `family_name` (claims standard d'OpenID Connect), pour l'affichage ; jamais le jeton d'accès.
 
