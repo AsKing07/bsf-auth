@@ -6,7 +6,7 @@ Le service de connexion commun aux trois produits de B-School Factory : Portail,
 
 ## Démarrer
 
-Il faut **JDK 25** et **Docker** allumé.
+Il faut **Docker** allumé, et **JDK 25** pour modifier le code. Seulement l'utiliser ? Voir [Sans installer Java](#sans-installer-java).
 
 1. Copier `.env.example` en `.env`, à la racine du dépôt.
 2. Y remplir ces cinq lignes :
@@ -27,6 +27,24 @@ cd backend
 ```
 
 Le service écoute sur `http://localhost:9000`. Une page Swagger s'ouvre, avec ses routes. Pour les essayer : [docs/integration.md](docs/integration.md#essayer-une-route-avec-swagger).
+
+### Sans installer Java
+
+Pour brancher un autre produit sur `bsf-auth`, Docker suffit. Remplir `.env` comme ci-dessus (étapes 1 et 2), puis lancer à la racine du dépôt :
+
+```bash
+docker compose --profile service up -d --build --wait
+```
+
+La base, les mails et le service démarrent ensemble. La première fois prend quelques minutes. Tester : `http://localhost:9000/login` affiche la page de connexion.
+
+| Besoin | Commande |
+|---|---|
+| Mettre à jour | `git pull`, puis la même commande |
+| Lire les journaux | `docker compose logs auth` |
+| Arrêter, en gardant les données | `docker compose --profile service down` |
+
+Après un redémarrage, se reconnecter : la clé qui signe les jetons est nouvelle.
 
 ## Comptes pour essayer
 
@@ -51,6 +69,7 @@ L'administrateur est le compte de `ADMIN_INITIAL_EMAIL`.
 | Message | Solution |
 |---|---|
 | `release version 25 not supported` | `JAVA_HOME` désigne un ancien JDK. `./mvnw -version` montre lequel |
+| `port is already allocated` sur 9000 | `bsf-auth` tourne déjà, dans l'éditeur ou dans Docker. Arrêter l'un des deux |
 | PostgreSQL ne répond pas | Allumer Docker, puis `docker compose up -d --wait` |
 | PostgreSQL refuse un compte | Un mot de passe a changé dans `.env` après la création de la base. Tout remettre à zéro, **données effacées** : `docker compose down -v`, puis `docker compose up -d --wait` |
 

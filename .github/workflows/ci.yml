@@ -1,5 +1,5 @@
-# CI de bsf-auth (BSF-51) : quatre étapes, aucune facultative. Aucun secret n'est nécessaire.
-# Les mêmes commandes se lancent en local depuis backend/ : voir le README, « Avant d'ouvrir une pull request ».
+# CI de bsf-auth : le code (BSF-51) et l'image Docker (BSF-96). Aucun secret n'est nécessaire.
+# Les commandes du back-end se lancent en local depuis backend/ : voir le README, « Avant d'ouvrir une pull request ».
 name: CI
 
 on:
@@ -52,3 +52,35 @@ jobs:
       # Les tests démarrent leur propre PostgreSQL 18 avec Testcontainers : Docker est présent sur la machine.
       - name: 4. Lancer les tests
         run: ./mvnw -B -ntp test
+
+  image:
+    name: Image Docker
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Des valeurs fictives, pour une base créée et détruite avec cette machine.
+      - name: 1. Remplir .env
+        run: |
+          sed -e 's/^\(DB_PASSWORD\|DB_MIGRATION_PASSWORD\|ADMIN_INITIAL_PASSWORD\|BSF_DEV_PASSWORD\)=$/\1=valeurfictivedelaci/' \
+              -e 's/^ADMIN_INITIAL_EMAIL=$/ADMIN_INITIAL_EMAIL=admin@exemple.test/' .env.example > .env
+
+      # La commande du README, telle quelle.
+      - name: 2. Construire l'image et tout démarrer
+        run: docker compose --profile service up -d --build --wait
+
+      - name: 3. Vérifier la page de connexion et l'émetteur des jetons
+        run: |
+          curl -fsS -o /dev/null http://localhost:9000/login
+          curl -fsS http://localhost:9000/.well-known/openid-configuration | jq -e '.issuer == "http://localhost:9000"'
+
+      - name: 4. Vérifier que le service n'est pas administrateur
+        run: test "$(docker compose exec -T auth id -u)" = 10001
+
+      - name: Montrer les journaux en cas d'échec
+        if: failure()
+        run: docker compose --profile service logs --tail 100

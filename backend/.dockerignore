@@ -1,0 +1,6 @@
+# Liste blanche : seul ce que le Dockerfile utilise peut entrer dans l'image. Un fichier oublié ici ne fuit pas.
+*
+!.mvn
+!mvnw
+!pom.xml
+!src/main
