@@ -1,5 +1,6 @@
 # Environnement local de développement de bsf-auth (BSF-52) : PostgreSQL et collecteur de mails.
 # Démarrage : docker compose up -d --wait — mode d'emploi dans le README, « Démarrer ».
+# Avec « --profile service », bsf-auth démarre aussi, sans Java sur le poste (BSF-96).
 #
 # Les identifiants viennent du fichier .env (jamais versionné, modèle : .env.example). Tous les ports sont publiés
 # sur 127.0.0.1 seulement : rien n'est joignable depuis le réseau. Ce fichier ne sert PAS au déploiement (ADR-006).
@@ -40,6 +41,33 @@ services:
     image: axllent/mailpit:v1.35.1
     ports:
       - "127.0.0.1:8025:8025"
+
+  # bsf-auth lui-même, pour qui veut l'utiliser sans installer Java. Démarré seulement avec « --profile service ».
+  auth:
+    profiles: [service]
+    build: ./backend
+    image: bsf-auth:local
+    env_file: .env
+    environment:
+      # Ces valeurs du .env désignent le poste ; vues du conteneur, elles changent.
+      DB_URL: jdbc:postgresql://db:5432/bsf_auth
+      MAIL_API_URL: http://mail:8025
+      BSF_SWAGGER_OPEN_BROWSER: "false"
+      # Clé temporaire, créée au démarrage (ADR-003) : un chemin du poste n'existerait pas ici.
+      JWT_SIGNING_KEY_PATH: ""
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      # Le même numéro des deux côtés : l'émetteur des jetons est l'adresse vue par le navigateur.
+      - "127.0.0.1:9000:9000"
+    healthcheck:
+      # L'image n'a pas forcément curl : bash suffit pour lire la clé publique.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /.well-known/jwks.json HTTP/1.0\\r\\n\\r\\n' >&3 && head -1 <&3 | grep -q ' 200'"]
+      interval: 3s
+      timeout: 3s
+      retries: 5
+      start_period: 90s
 
 volumes:
   db-data:
