@@ -27,4 +27,9 @@ psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres <<-'EOSQL'
 	CREATE DATABASE :"db_name" OWNER :"migration_user";
 	REVOKE ALL ON DATABASE :"db_name" FROM PUBLIC;
 	GRANT CONNECT ON DATABASE :"db_name" TO :"app_user";
+
+	-- Chez un hébergeur comme Azure, le schéma « public » appartient à ses administrateurs, pas au propriétaire de la
+	-- base : sans cette ligne, Flyway ne pourrait pas y créer les tables.
+	\connect :"db_name"
+	ALTER SCHEMA public OWNER TO :"migration_user";
 EOSQL
