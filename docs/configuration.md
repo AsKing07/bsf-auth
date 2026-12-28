@@ -33,7 +33,7 @@ BSF_PORTAIL_REDIRECT_URI=http://localhost:4300/callback
 BSF_CORS_ALLOWED_ORIGINS=http://localhost:4300,http://localhost:4201
 ```
 
-Les adresses de production se déclareront de la même façon, au premier déploiement (BSF-105). Aucun cookie n'est accepté en CORS. Les tests ignorent le `.env` du poste : ils valent pour la configuration par défaut.
+Les adresses des applications en ligne se déclareront de la même façon. Aucun cookie n'est accepté en CORS. Les tests ignorent le `.env` du poste : ils valent pour la configuration par défaut.
 
 Avec la portée `profile`, l'`id_token` porte aussi `given_name` et `family_name` (claims standard d'OpenID Connect), pour l'affichage ; jamais le jeton d'accès.
 

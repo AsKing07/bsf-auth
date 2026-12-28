@@ -91,6 +91,7 @@ La CI refait ces contrôles. Un avertissement du compilateur est une erreur. Rè
 | Vérifier un jeton, se déconnecter, appeler les routes | [docs/integration.md](docs/integration.md) |
 | Adresses autorisées, clé de signature, page de connexion | [docs/configuration.md](docs/configuration.md) |
 | Tables, migrations, commandes Docker, mails | [docs/base-de-donnees.md](docs/base-de-donnees.md) |
+| La version en ligne : adresse, mise à jour, retour en arrière | [docs/deploiement.md](docs/deploiement.md) |
 | Le contrat d'API, qui fait foi | [bsf-contracts](https://github.com/AsKing07/bsf-contracts/blob/main/auth/openapi.yaml) |
 
 ## Pas encore fait
