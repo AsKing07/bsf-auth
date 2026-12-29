@@ -58,7 +58,7 @@ Rallumer **la veille** d'une démonstration, puis essayer une connexion.
 
 ## Surveiller le coût
 
-Chaque semaine : portail Azure, **Abonnements** → **Analyse des coûts**. Un budget prévient par e-mail à 25, 50 et 75 % des 100 USD de crédit, mais ne coupe rien. Au-delà de 25 USD en un mois, arrêter l'application la nuit et le week-end (ADR-006).
+Chaque semaine : portail Azure, **Abonnements** → **Analyse des coûts**. Un budget prévient par e-mail à 25, 50 et 75 % du montant fixé, mais ne coupe rien. Au-delà de 25 USD en un mois, arrêter l'application la nuit et le week-end (ADR-006).
 
 ## Créer une base chez un hébergeur
 
