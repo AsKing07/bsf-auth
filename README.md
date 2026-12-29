@@ -69,6 +69,7 @@ L'administrateur est le compte de `ADMIN_INITIAL_EMAIL`.
 | Message | Solution |
 |---|---|
 | `release version 25 not supported` | `JAVA_HOME` désigne un ancien JDK. `./mvnw -version` montre lequel |
+| `COMPILATION ERROR` juste après un `git pull` | L'éditeur a laissé des fichiers incomplets. Relancer avec `./mvnw clean spring-boot:run` |
 | `port is already allocated` sur 9000 | `bsf-auth` tourne déjà, dans l'éditeur ou dans Docker. Arrêter l'un des deux |
 | PostgreSQL ne répond pas | Allumer Docker, puis `docker compose up -d --wait` |
 | PostgreSQL refuse un compte | Un mot de passe a changé dans `.env` après la création de la base. Tout remettre à zéro, **données effacées** : `docker compose down -v`, puis `docker compose up -d --wait` |
